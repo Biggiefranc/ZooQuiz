@@ -17,7 +17,7 @@ def conectar():
 
         if conexao.is_connected():
             print("Banco de dados conectado")
-        return conexao
+            return conexao
     except mysql.connector.Error as err:
         print(f"Erro ao conectar o banco de dados: {err}")
         return None
