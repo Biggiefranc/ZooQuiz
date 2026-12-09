@@ -211,9 +211,15 @@ VALUES ('Usuario Teste');
 
 -- CRIACAO DO REGISTRO DE PONTUACAO
 
+/*
 INSERT INTO Respostas_Usuarios
 (id_usuario, pontuacao_total)
 VALUES (1, 0);
+
+INSERT INTO Respostas_Usuarios
+(id_usuario, id_perguntas, pontuacao_total)
+VALUES (1, 1, 0);
+*/
 
 SELECT
     u.nome,
