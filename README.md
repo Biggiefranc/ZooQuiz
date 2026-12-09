@@ -41,25 +41,54 @@ O usuario MySQL informado precisa ter permissao de leitura e escrita nas tabelas
 
 ## Banco de dados
 
-Para uma instalacao nova, crie o banco e importe `schema.sql` usando seu cliente MySQL. Exemplo:
+Para uma instalação nova, crie o banco usando seu cliente MySQL.
 
 ```sql
 CREATE DATABASE zooquiz CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_ci;
 ```
 
-Depois, no terminal:
+Importe o schema e a carga de animais no terminal.
 
 ```bash
 mysql -h localhost -u zooquiz -p zooquiz < schema.sql
+mysql -h localhost -u zooquiz -p zooquiz < carga_animais.sql
 ```
 
-**Importante:** se o banco ja existe e contem dados, nao execute `schema.sql` novamente sem antes avaliar o script: ele cria tabelas e insere registros iniciais. O `main.py` nao cria, apaga nem altera a estrutura do banco. Ele apenas consulta os dados e grava respostas nas tabelas existentes.
+O schema inclui as dez perguntas originais. A carga adiciona seis perguntas sobre lobo-guará,
+tamanduá-bandeira e ariranha. Ela pode ser executada novamente sem repetir os registros.
+
+### Banco existente
+
+Se o banco já usa o schema atual, execute apenas `carga_animais.sql` para carregar os animais adicionais.
+Para testar esta versão mantendo um banco antigo intacto, crie outro banco e aponte `DB_NAME` para ele.
+Se precisar manter o histórico no banco antigo, atualize sua estrutura antes de usá-lo com esta versão.
+
+### Cadastrar uma pergunta pelo Python
+
+Cadastre o bioma e o animal primeiro. Use o ID retornado por `listar_animais()` como `id_animal`.
+
+```python
+from database import criar_pergunta
+
+criar_pergunta(
+    "Qual alimento é a base da dieta da ariranha?",
+    "B",
+    id_animal,
+    pontuacao=10,
+    alternativas=("Frutos de palmeiras", "Peixes", "Raízes aquáticas", "Insetos"),
+    dificuldade="Facil",
+)
+```
+
+Na edição, ao omitir `alternativas` ou `dificuldade`, o CRUD preserva os valores já gravados.
 
 ## Executar
 
 ```bash
 python main.py
 ```
+
+Defina `DB_DEBUG=1` no `.env` para ver os prints de conexão e de erros do banco durante a depuração.
 
 ## Menu
 

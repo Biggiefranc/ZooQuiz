@@ -1,32 +1,9 @@
-from mysql.connector import IntegrityError, errorcode
-
-from conexao import abrir_cursor
+from conexao import abrir_cursor, consultar as _listar, gravar as _gravar
 
 MAX_INT = 2_147_483_647
-CONFLITOS_DE_INTEGRIDADE = (
-    errorcode.ER_DUP_ENTRY,
-    errorcode.ER_NO_REFERENCED_ROW_2,
-    errorcode.ER_ROW_IS_REFERENCED_2,
-)
+DIFICULDADES = ("Facil", "Medio", "Dificil")
 
-
-def _listar(sql, params=()):
-    with abrir_cursor() as cursor:
-        cursor.execute(sql, params)
-        return cursor.fetchall()
-
-
-def _gravar(sql, params):
-    try:
-        with abrir_cursor(escrita=True) as cursor:
-            cursor.execute(sql, params)
-            return cursor.rowcount > 0
-    except IntegrityError as erro:
-        if erro.errno in CONFLITOS_DE_INTEGRIDADE:
-            return False
-        raise
-
-
+# Funções auxiliares para validar os dados antes de gravar.
 def _id_valido(valor):
     return type(valor) is int and 0 < valor <= MAX_INT
 
@@ -39,10 +16,20 @@ def _pergunta_valida(enunciado, resposta, pontuacao):
     return (
         isinstance(enunciado, str)
         and 0 < len(enunciado.strip().encode("utf-8")) <= 65_535
-        and _texto_valido(resposta, 255)
+        and isinstance(resposta, str)
+        and resposta.strip().upper() in ("A", "B", "C", "D")
         and type(pontuacao) is int
         and 0 <= pontuacao <= MAX_INT
     )
+
+
+def _alternativas_limpas(alternativas):
+    if not isinstance(alternativas, (tuple, list)) or len(alternativas) != 4:
+        return None
+    if not all(_texto_valido(opcao, 255) for opcao in alternativas):
+        return None
+    opcoes = tuple(opcao.strip() for opcao in alternativas)
+    return opcoes if len({opcao.casefold() for opcao in opcoes}) == 4 else None
 
 
 def _listar_por_bioma(sql, id_bioma, ordem):
@@ -52,7 +39,7 @@ def _listar_por_bioma(sql, id_bioma, ordem):
         return []
     return _listar(f"{sql} WHERE b.id = %s ORDER BY {ordem}", (id_bioma,))
 
-
+# 1. CRUD: Bioma
 def criar_bioma(nome: str, descricao: str | None = None) -> bool:
     if not _texto_valido(nome, 100):
         return False
@@ -74,7 +61,7 @@ def atualizar_bioma(bioma_id: int, nome: str, descricao: str | None = None) -> b
 def deletar_bioma(bioma_id: int) -> bool:
     return _id_valido(bioma_id) and _gravar("DELETE FROM Bioma WHERE id = %s", (bioma_id,))
 
-
+# 2. CRUD: Animal (FK: id_bioma)
 def criar_animal(
     nome: str, id_bioma: int, nome_cientifico: str | None = None, descricao: str | None = None,
 ) -> bool:
@@ -102,12 +89,22 @@ def atualizar_animal(
 def deletar_animal(animal_id: int) -> bool:
     return _id_valido(animal_id) and _gravar("DELETE FROM Animal WHERE id = %s", (animal_id,))
 
-
-def criar_pergunta(enunciado: str, resposta: str, id_animal: int, pontuacao: int = 10) -> bool:
+# 3. CRUD: Perguntas (FK: id_animal)
+def criar_pergunta(
+    enunciado: str, resposta: str, id_animal: int, pontuacao: int = 10,
+    *, alternativas: tuple[str, ...] | None = None, dificuldade: str = "Facil",
+) -> bool:
+    opcoes = _alternativas_limpas(alternativas)
+    if opcoes is None or dificuldade not in DIFICULDADES:
+        return False
     if not _id_valido(id_animal) or not _pergunta_valida(enunciado, resposta, pontuacao):
         return False
-    sql = "INSERT INTO Perguntas (enunciado, resposta, pontuacao, id_animal) VALUES (%s, %s, %s, %s)"
-    return _gravar(sql, (enunciado.strip(), resposta.strip(), pontuacao, id_animal))
+    sql = """
+        INSERT INTO Perguntas (enunciado, resposta, pontuacao, id_animal,
+                               alternativa_a, alternativa_b, alternativa_c, alternativa_d, dificuldade)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+    """
+    return _gravar(sql, (enunciado.strip(), resposta.strip().upper(), pontuacao, id_animal, *opcoes, dificuldade))
 
 
 def listar_perguntas_por_bioma(id_bioma: int | None = None) -> list[dict]:
@@ -122,22 +119,31 @@ def listar_perguntas_por_bioma(id_bioma: int | None = None) -> list[dict]:
 
 def atualizar_pergunta(
     pergunta_id: int, enunciado: str, resposta: str, pontuacao: int, id_animal: int,
+    *, alternativas: tuple[str, ...] | None = None, dificuldade: str | None = None,
 ) -> bool:
+    # Alternativas e dificuldade são opcionais na edição de uma pergunta existente.
+    opcoes = _alternativas_limpas(alternativas) if alternativas is not None else (None,) * 4
+    if opcoes is None or (dificuldade is not None and dificuldade not in DIFICULDADES):
+        return False
     if not (_id_valido(pergunta_id) and _id_valido(id_animal)):
         return False
     if not _pergunta_valida(enunciado, resposta, pontuacao):
         return False
     sql = """
-        UPDATE Perguntas SET enunciado = %s, resposta = %s, pontuacao = %s, id_animal = %s
+        UPDATE Perguntas SET enunciado = %s, resposta = %s, pontuacao = %s, id_animal = %s,
+            alternativa_a = COALESCE(%s, alternativa_a), alternativa_b = COALESCE(%s, alternativa_b),
+            alternativa_c = COALESCE(%s, alternativa_c), alternativa_d = COALESCE(%s, alternativa_d),
+            dificuldade = COALESCE(%s, dificuldade)
         WHERE id = %s
     """
-    return _gravar(sql, (enunciado.strip(), resposta.strip(), pontuacao, id_animal, pergunta_id))
+    params = (enunciado.strip(), resposta.strip().upper(), pontuacao, id_animal, *opcoes, dificuldade, pergunta_id)
+    return _gravar(sql, params)
 
 
 def deletar_pergunta(pergunta_id: int) -> bool:
     return _id_valido(pergunta_id) and _gravar("DELETE FROM Perguntas WHERE id = %s", (pergunta_id,))
 
-
+# 4. CRUD: Usuários
 def cadastrar_ou_buscar_usuario(nome: str) -> dict | None:
     if not _texto_valido(nome, 100):
         return None
@@ -161,8 +167,9 @@ def atualizar_usuario(usuario_id: int, novo_nome: str) -> bool:
 def deletar_usuario(usuario_id: int) -> bool:
     return _id_valido(usuario_id) and _gravar("DELETE FROM Usuarios WHERE id = %s", (usuario_id,))
 
-
+# 5. Respostas dos usuários e ranking
 def registrar_resposta_usuario(id_usuario: int, id_pergunta: int, acertou: bool) -> bool:
+    # Em caso de erro, o registro vale zero e ainda conta como tentativa.
     if not (_id_valido(id_usuario) and _id_valido(id_pergunta) and isinstance(acertou, bool)):
         return False
     sql = """

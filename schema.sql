@@ -41,8 +41,14 @@ CREATE TABLE Perguntas (
     resposta VARCHAR(255) NOT NULL,
     pontuacao INT NOT NULL DEFAULT 10,
     id_animal INT NOT NULL,
+    alternativa_a VARCHAR(255) NOT NULL,
+    alternativa_b VARCHAR(255) NOT NULL,
+    alternativa_c VARCHAR(255) NOT NULL,
+    alternativa_d VARCHAR(255) NOT NULL,
+    dificuldade ENUM('Facil', 'Medio', 'Dificil') NOT NULL,
 
     CONSTRAINT chk_perguntas_pontuacao CHECK (pontuacao >= 0),
+    CONSTRAINT chk_perguntas_gabarito CHECK (CAST(resposta AS BINARY) IN ('A', 'B', 'C', 'D')),
     FOREIGN KEY (id_animal)
         REFERENCES Animal(id)
         ON DELETE CASCADE
@@ -78,14 +84,6 @@ INSERT INTO Animal
 VALUES
 ('Onça-pintada', 'Panthera onca',
  'Felino encontrado em diferentes biomas', 1);
-
-ALTER TABLE Perguntas
-ADD COLUMN alternativa_a VARCHAR(255) NOT NULL,
-ADD COLUMN alternativa_b VARCHAR(255) NOT NULL,
-ADD COLUMN alternativa_c VARCHAR(255) NOT NULL,
-ADD COLUMN alternativa_d VARCHAR(255) NOT NULL,
-ADD COLUMN dificuldade ENUM('Facil', 'Medio', 'Dificil') NOT NULL;
-
 
 -- =========================================
 -- PERGUNTAS FACEIS (10 PONTOS)
@@ -179,27 +177,27 @@ VALUES
 (
 'Por que a onça-pintada é considerada uma espécie importante para o equilíbrio ecológico?',
 'Porque regula populações de presas e contribui para o equilíbrio da cadeia alimentar',
-'Porque produz oxigênio para a floresta',
-'Porque realiza a decomposição de todos os organismos',
-'Porque impede o crescimento de todas as plantas',
+'Porque dispersa sementes ao se alimentar principalmente de frutos',
+'Porque controla insetos que se alimentam de árvores jovens',
+'Porque recicla nutrientes ao se alimentar de folhas e frutos caídos',
 'A', 30, 'Dificil', 1
 ),
 
 (
 'Qual pode ser uma consequência da fragmentação do habitat da onça-pintada?',
-'Aumento garantido da diversidade genética',
-'Desaparecimento de todos os predadores',
+'Aumento do fluxo genético entre grupos agora separados',
+'Ampliação da área contínua disponível para cada indivíduo',
 'Isolamento de populações e redução do fluxo genético',
-'Transformação da espécie em animal doméstico',
+'Aumento da oferta de parceiros de outros fragmentos',
 'C', 30, 'Dificil', 1
 ),
 
 (
 'Qual estratégia contribui para a conservação da onça-pintada em grandes áreas naturais?',
-'Eliminar os corredores ecológicos',
+'Isolar cada reserva com barreiras que impeçam a passagem das onças',
 'Proteger habitats e conectar fragmentos florestais',
-'Expandir o desmatamento',
-'Reduzir as áreas de preservação',
+'Usar estradas de tráfego intenso como principais rotas entre reservas',
+'Dividir a área protegida em fragmentos menores e desconectados',
 'B', 30, 'Dificil', 1
 );
 
