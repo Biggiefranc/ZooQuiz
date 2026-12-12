@@ -47,21 +47,48 @@ Para uma instalação nova, crie o banco usando seu cliente MySQL.
 CREATE DATABASE zooquiz CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_ci;
 ```
 
-Importe o schema e a carga de animais no terminal.
+Importe a estrutura e depois os dados no terminal.
 
 ```bash
 mysql -h localhost -u zooquiz -p zooquiz < schema.sql
-mysql -h localhost -u zooquiz -p zooquiz < carga_animais.sql
+mysql -h localhost -u zooquiz -p zooquiz < primeiroCadastro.sql
+mysql -h localhost -u zooquiz -p zooquiz < cadastrosBanco.sql
 ```
 
-O schema inclui as dez perguntas originais. A carga adiciona seis perguntas sobre lobo-guará,
-tamanduá-bandeira e ariranha. Ela pode ser executada novamente sem repetir os registros.
+`schema.sql` cria só a estrutura. As duas cargas cadastram 12 animais e 43 perguntas no total.
+Elas encontram os biomas pelo nome, os animais pelo nome científico e as perguntas pelo código
+da carga. É possível executá-las novamente e preservar perguntas já cadastradas.
 
 ### Banco existente
 
-Se o banco já usa o schema atual, execute apenas `carga_animais.sql` para carregar os animais adicionais.
-Para testar esta versão mantendo um banco antigo intacto, crie outro banco e aponte `DB_NAME` para ele.
-Se precisar manter o histórico no banco antigo, atualize sua estrutura antes de usá-lo com esta versão.
+Faça um backup antes de migrar um banco legado e feche o jogo durante a troca das tabelas.
+O usuário do MySQL precisa ter permissão para criar bancos e mover tabelas.
+
+```bash
+python migrar_banco.py
+python migrar_banco.py --aplicar
+```
+
+O primeiro comando prepara e valida uma cópia. O segundo prepara uma nova cópia, verifica se o
+legado permaneceu igual durante a preparação e troca as tabelas no banco indicado por `DB_NAME`.
+As tabelas anteriores ficam em um banco separado, com o nome mostrado na saída.
+
+Quando o banco tiver os vínculos incorretos da carga antiga com IDs fixos, use
+`--corrigir-vinculos-carga` para aplicar os biomas oficiais da carga às espécies conhecidas.
+Os usuários, as perguntas e os pontos históricos são preservados. A data e a alternativa marcada
+ficam desconhecidas nos registros antigos.
+
+### Estrutura do banco
+
+- `animal_bioma` liga cada animal aos seus biomas. Use `vincular_animal_bioma()` para adicionar vínculos.
+- Cada `pergunta` tem opções em `alternativa`. O gabarito usa o ID da opção naquela pergunta.
+  O terminal embaralha as opções e atribui letras depois do sorteio.
+- `tentativa` registra uma resposta por usuário e pergunta, os pontos ganhos e a data. O ranking
+  soma os pontos já gravados. O resumo da rodada usa os mesmos valores.
+- `arquivar_bioma()`, `arquivar_animal()` e `arquivar_pergunta()` retiram conteúdo da seleção e
+  preservam o histórico. As funções antigas `deletar_*` desses três tipos também arquivam.
+- A collation padrão é `utf8mb4_0900_ai_ci`. Os nomes únicos de biomas e usuários distinguem acentos
+  para preservar as regras de identidade do cadastro.
 
 ### Cadastrar uma pergunta pelo Python
 
@@ -80,7 +107,9 @@ criar_pergunta(
 )
 ```
 
-Na edição, ao omitir `alternativas` ou `dificuldade`, o CRUD preserva os valores já gravados.
+O cadastro aceita de duas a 26 alternativas, com letras de A a Z. Na edição, ao omitir
+`alternativas` ou `dificuldade`, o CRUD preserva os valores já gravados. Quando a pergunta já tem
+tentativas, cadastre outra pergunta para alterar o enunciado, as opções, o gabarito ou o animal.
 
 ## Executar
 
@@ -95,7 +124,7 @@ Defina `DB_DEBUG=1` no `.env` para ver os prints de conexão e de erros do banco
 1. Iniciar partida: identifica/cadastra o jogador, apresenta perguntas ainda nao respondidas por ele e registra cada resposta.
 2. Consultar animais: lista os animais e seus biomas associados.
 3. Consultar biomas: lista os biomas cadastrados.
-4. Ver ranking: soma a pontuacao registrada em `Respostas_Usuarios`.
+4. Ver ranking: soma os pontos registrados em `tentativa`.
 0. Sair.
 
 ## Integracao e persistencia
@@ -103,8 +132,8 @@ Defina `DB_DEBUG=1` no `.env` para ver os prints de conexão e de erros do banco
 - `main.py`: menu principal e integracao dos modulos.
 - `conexao.py`: conexao e gerenciamento de cursores MySQL.
 - `database.py`: operacoes de leitura e escrita usadas pelo sistema.
-- `perguntas.py`: consulta e organizacao das alternativas.
-- `respostas.py`: validacao e correcao das respostas.
-- `jogadores.py`: modulo legado independente em memoria; o fluxo integrado do menu utiliza `Usuarios` e `Respostas_Usuarios` do MySQL por meio de `database.py`, para manter os dados persistentes.
+- `perguntas.py`: sorteio das letras das alternativas.
+- `respostas.py`: validação da letra digitada.
+- `migrar_banco.py`: migração e conferência do banco legado.
 
 O sistema respeita a regra de uma resposta por jogador para cada pergunta, definida pela restricao unica existente no banco. Perguntas ja respondidas nao sao selecionadas novamente para aquele jogador.

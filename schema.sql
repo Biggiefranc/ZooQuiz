@@ -1,77 +1,75 @@
--- =========================================
--- TABELA: BIOMA
--- =========================================
-CREATE TABLE Bioma (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    nome VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_ci NOT NULL,
-    descricao TEXT,
-    CONSTRAINT uq_bioma_nome UNIQUE (nome)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- Estrutura do ZooQuiz. Execute em um banco vazio.
 
--- =========================================
--- TABELA: ANIMAL
--- =========================================
-CREATE TABLE Animal (
+CREATE TABLE bioma (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nome VARCHAR(100) COLLATE utf8mb4_0900_as_ci NOT NULL UNIQUE,
+    descricao TEXT,
+    arquivado_em TIMESTAMP NULL DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE animal (
     id INT AUTO_INCREMENT PRIMARY KEY,
     nome VARCHAR(100) NOT NULL,
-    nome_cientifico VARCHAR(100),
+    nome_cientifico VARCHAR(100) UNIQUE,
     descricao TEXT,
-    id_bioma INT NOT NULL,
+    arquivado_em TIMESTAMP NULL DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-    FOREIGN KEY (id_bioma)
-        REFERENCES Bioma(id)
-        ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- =========================================
--- TABELA: USUARIOS
--- =========================================
-CREATE TABLE Usuarios (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    nome VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_ci NOT NULL,
-    CONSTRAINT uq_usuarios_nome UNIQUE (nome)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- =========================================
--- TABELA: PERGUNTAS
--- =========================================
-CREATE TABLE Perguntas (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    enunciado TEXT NOT NULL,
-    resposta VARCHAR(255) NOT NULL,
-    pontuacao INT NOT NULL DEFAULT 10,
+CREATE TABLE animal_bioma (
     id_animal INT NOT NULL,
-    alternativa_a VARCHAR(255) NOT NULL,
-    alternativa_b VARCHAR(255) NOT NULL,
-    alternativa_c VARCHAR(255) NOT NULL,
-    alternativa_d VARCHAR(255) NOT NULL,
-    dificuldade ENUM('Facil', 'Medio', 'Dificil') NOT NULL,
+    id_bioma INT NOT NULL,
+    PRIMARY KEY (id_animal, id_bioma),
+    CONSTRAINT fk_animal_bioma_animal FOREIGN KEY (id_animal) REFERENCES animal(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_animal_bioma_bioma FOREIGN KEY (id_bioma) REFERENCES bioma(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-    CONSTRAINT chk_perguntas_pontuacao CHECK (pontuacao >= 0),
-    CONSTRAINT chk_perguntas_gabarito CHECK (CAST(resposta AS BINARY) IN ('A', 'B', 'C', 'D')),
-    FOREIGN KEY (id_animal)
-        REFERENCES Animal(id)
-        ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- =========================================
--- TABELA: RESPOSTAS_USUARIOS
--- =========================================
-CREATE TABLE Respostas_Usuarios (
+CREATE TABLE usuario (
     id INT AUTO_INCREMENT PRIMARY KEY,
+    nome VARCHAR(100) COLLATE utf8mb4_0900_as_ci NOT NULL UNIQUE,
+    criado_em TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE pergunta (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    codigo_carga VARCHAR(80) UNIQUE,
+    id_animal INT NOT NULL,
+    enunciado TEXT NOT NULL,
+    pontuacao INT NOT NULL DEFAULT 10,
+    dificuldade ENUM('Facil', 'Medio', 'Dificil') NOT NULL,
+    id_alternativa_correta TINYINT UNSIGNED,
+    arquivado_em TIMESTAMP NULL DEFAULT NULL,
+    CONSTRAINT chk_pergunta_pontuacao CHECK (pontuacao >= 0),
+    CONSTRAINT fk_pergunta_animal FOREIGN KEY (id_animal) REFERENCES animal(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- O ID da alternativa é local à pergunta. A letra exibida é sorteada no terminal.
+CREATE TABLE alternativa (
+    id_pergunta INT NOT NULL,
+    id TINYINT UNSIGNED NOT NULL,
+    texto VARCHAR(255) NOT NULL,
+    PRIMARY KEY (id_pergunta, id),
+    CONSTRAINT chk_alternativa_id CHECK (id BETWEEN 1 AND 26),
+    CONSTRAINT chk_alternativa_texto CHECK (CHAR_LENGTH(TRIM(texto)) > 0),
+    CONSTRAINT fk_alternativa_pergunta FOREIGN KEY (id_pergunta) REFERENCES pergunta(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- A pergunta começa sem gabarito. Depois do cadastro das opções, a FK garante
+-- que a alternativa correta pertence à própria pergunta.
+ALTER TABLE pergunta
+    ADD CONSTRAINT fk_pergunta_gabarito FOREIGN KEY (id, id_alternativa_correta)
+        REFERENCES alternativa(id_pergunta, id) ON DELETE RESTRICT;
+
+-- Pontos são históricos. NULL na escolha ou na data identifica dados legados desconhecidos.
+CREATE TABLE tentativa (
     id_usuario INT NOT NULL,
-    id_perguntas INT NOT NULL,
-    pontuacao_total INT NOT NULL DEFAULT 0,
-
-    UNIQUE (id_usuario, id_perguntas),
-    CONSTRAINT chk_respostas_pontuacao CHECK (pontuacao_total >= 0),
-
-    FOREIGN KEY (id_usuario)
-        REFERENCES Usuarios(id)
-        ON DELETE CASCADE,
-
-    CONSTRAINT fk_respostas_pergunta FOREIGN KEY (id_perguntas)
-        REFERENCES Perguntas(id)
-        ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
+    id_pergunta INT NOT NULL,
+    id_alternativa_escolhida TINYINT UNSIGNED,
+    pontos_ganhos INT NOT NULL DEFAULT 0,
+    respondido_em TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id_usuario, id_pergunta),
+    CONSTRAINT chk_tentativa_pontos CHECK (pontos_ganhos >= 0),
+    CONSTRAINT fk_tentativa_usuario FOREIGN KEY (id_usuario) REFERENCES usuario(id) ON DELETE CASCADE,
+    CONSTRAINT fk_tentativa_pergunta FOREIGN KEY (id_pergunta) REFERENCES pergunta(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_tentativa_alternativa FOREIGN KEY (id_pergunta, id_alternativa_escolhida)
+        REFERENCES alternativa(id_pergunta, id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

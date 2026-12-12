@@ -1,9 +1,15 @@
-from conexao import abrir_cursor, consultar as _listar, gravar as _gravar
+from string import ascii_letters
+
+from mysql.connector import IntegrityError
+
+from conexao import CONFLITOS_DE_INTEGRIDADE, abrir_cursor
+from conexao import consultar as _listar
+from conexao import gravar as _gravar
 
 MAX_INT = 2_147_483_647
 DIFICULDADES = ("Facil", "Medio", "Dificil")
 
-# Funções auxiliares para validar os dados antes de gravar.
+
 def _id_valido(valor):
     return type(valor) is int and 0 < valor <= MAX_INT
 
@@ -17,63 +23,101 @@ def _pergunta_valida(enunciado, resposta, pontuacao):
         isinstance(enunciado, str)
         and 0 < len(enunciado.strip().encode("utf-8")) <= 65_535
         and isinstance(resposta, str)
-        and resposta.strip().upper() in ("A", "B", "C", "D")
+        and len(resposta.strip()) == 1
+        and resposta.strip() in ascii_letters
         and type(pontuacao) is int
         and 0 <= pontuacao <= MAX_INT
     )
 
 
 def _alternativas_limpas(alternativas):
-    if not isinstance(alternativas, (tuple, list)) or len(alternativas) != 4:
+    if not isinstance(alternativas, (tuple, list)) or not 2 <= len(alternativas) <= 26:
         return None
     if not all(_texto_valido(opcao, 255) for opcao in alternativas):
         return None
     opcoes = tuple(opcao.strip() for opcao in alternativas)
-    return opcoes if len({opcao.casefold() for opcao in opcoes}) == 4 else None
+    return opcoes if len({opcao.casefold() for opcao in opcoes}) == len(opcoes) else None
 
 
-def _listar_por_bioma(sql, id_bioma, ordem):
-    if id_bioma is None:
-        return _listar(f"{sql} ORDER BY {ordem}")
-    if not _id_valido(id_bioma):
-        return []
-    return _listar(f"{sql} WHERE b.id = %s ORDER BY {ordem}", (id_bioma,))
-
-# 1. CRUD: Bioma
+# CRUD de biomas. O arquivamento conserva perguntas e tentativas existentes.
 def criar_bioma(nome: str, descricao: str | None = None) -> bool:
-    if not _texto_valido(nome, 100):
-        return False
-    sql = "INSERT INTO Bioma (nome, descricao) VALUES (%s, %s)"
-    return _gravar(sql, (nome.strip(), descricao))
+    return _texto_valido(nome, 100) and _gravar(
+        "INSERT INTO bioma (nome, descricao) VALUES (%s, %s)", (nome.strip(), descricao)
+    )
 
 
 def listar_biomas() -> list[dict]:
-    return _listar("SELECT * FROM Bioma ORDER BY nome, id")
+    return _listar("SELECT * FROM bioma WHERE arquivado_em IS NULL ORDER BY nome, id")
 
 
 def atualizar_bioma(bioma_id: int, nome: str, descricao: str | None = None) -> bool:
-    if not _id_valido(bioma_id) or not _texto_valido(nome, 100):
-        return False
-    sql = "UPDATE Bioma SET nome = %s, descricao = %s WHERE id = %s"
-    return _gravar(sql, (nome.strip(), descricao, bioma_id))
+    return _id_valido(bioma_id) and _texto_valido(nome, 100) and _gravar(
+        "UPDATE bioma SET nome = %s, descricao = %s WHERE id = %s",
+        (nome.strip(), descricao, bioma_id),
+    )
+
+
+def arquivar_bioma(bioma_id: int) -> bool:
+    return _id_valido(bioma_id) and _gravar(
+        "UPDATE bioma SET arquivado_em = CURRENT_TIMESTAMP WHERE id = %s AND arquivado_em IS NULL",
+        (bioma_id,),
+    )
 
 
 def deletar_bioma(bioma_id: int) -> bool:
-    return _id_valido(bioma_id) and _gravar("DELETE FROM Bioma WHERE id = %s", (bioma_id,))
+    return arquivar_bioma(bioma_id)
 
-# 2. CRUD: Animal (FK: id_bioma)
+
+# CRUD de animais. Os vínculos com biomas são independentes do cadastro da espécie.
 def criar_animal(
     nome: str, id_bioma: int, nome_cientifico: str | None = None, descricao: str | None = None,
 ) -> bool:
     if not _id_valido(id_bioma) or not _texto_valido(nome, 100):
         return False
-    sql = "INSERT INTO Animal (nome, nome_cientifico, descricao, id_bioma) VALUES (%s, %s, %s, %s)"
-    return _gravar(sql, (nome.strip(), nome_cientifico, descricao, id_bioma))
+    try:
+        with abrir_cursor(escrita=True) as cursor:
+            cursor.execute(
+                "INSERT INTO animal (nome, nome_cientifico, descricao) VALUES (%s, %s, %s)",
+                (nome.strip(), nome_cientifico, descricao),
+            )
+            cursor.execute(
+                "INSERT INTO animal_bioma (id_animal, id_bioma) VALUES (%s, %s)",
+                (cursor.lastrowid, id_bioma),
+            )
+    except IntegrityError as erro:
+        if erro.errno in CONFLITOS_DE_INTEGRIDADE:
+            return False
+        raise
+    return True
+
+
+def vincular_animal_bioma(animal_id: int, bioma_id: int) -> bool:
+    return _id_valido(animal_id) and _id_valido(bioma_id) and _gravar(
+        "INSERT INTO animal_bioma (id_animal, id_bioma) VALUES (%s, %s)", (animal_id, bioma_id)
+    )
+
+
+def desvincular_animal_bioma(animal_id: int, bioma_id: int) -> bool:
+    return _id_valido(animal_id) and _id_valido(bioma_id) and _gravar(
+        "DELETE FROM animal_bioma WHERE id_animal = %s AND id_bioma = %s", (animal_id, bioma_id)
+    )
 
 
 def listar_animais(id_bioma: int | None = None) -> list[dict]:
-    sql = "SELECT a.*, b.nome AS nome_bioma FROM Animal a JOIN Bioma b ON b.id = a.id_bioma"
-    return _listar_por_bioma(sql, id_bioma, "a.nome, a.id")
+    if id_bioma is not None and not _id_valido(id_bioma):
+        return []
+    sql = """
+        SELECT a.*, GROUP_CONCAT(b.nome ORDER BY b.nome SEPARATOR ', ') AS nome_bioma
+        FROM animal a
+        JOIN animal_bioma ab ON ab.id_animal = a.id
+        JOIN bioma b ON b.id = ab.id_bioma
+        WHERE a.arquivado_em IS NULL AND b.arquivado_em IS NULL
+    """
+    params = ()
+    if id_bioma is not None:
+        sql += " AND b.id = %s"
+        params = (id_bioma,)
+    return _listar(sql + " GROUP BY a.id ORDER BY a.nome, a.id", params)
 
 
 def atualizar_animal(
@@ -82,14 +126,46 @@ def atualizar_animal(
 ) -> bool:
     if not (_id_valido(animal_id) and _id_valido(id_bioma) and _texto_valido(nome, 100)):
         return False
-    sql = "UPDATE Animal SET nome = %s, nome_cientifico = %s, descricao = %s, id_bioma = %s WHERE id = %s"
-    return _gravar(sql, (nome.strip(), nome_cientifico, descricao, id_bioma, animal_id))
+    try:
+        with abrir_cursor(escrita=True) as cursor:
+            cursor.execute(
+                "UPDATE animal SET nome = %s, nome_cientifico = %s, descricao = %s WHERE id = %s",
+                (nome.strip(), nome_cientifico, descricao, animal_id),
+            )
+            if not cursor.rowcount:
+                return False
+            # Acrescenta o bioma informado. Os demais vínculos podem ser removidos explicitamente.
+            cursor.execute(
+                "INSERT INTO animal_bioma (id_animal, id_bioma) VALUES (%s, %s) "
+                "ON DUPLICATE KEY UPDATE id_animal = animal_bioma.id_animal",
+                (animal_id, id_bioma),
+            )
+    except IntegrityError as erro:
+        if erro.errno in CONFLITOS_DE_INTEGRIDADE:
+            return False
+        raise
+    return True
+
+
+def arquivar_animal(animal_id: int) -> bool:
+    return _id_valido(animal_id) and _gravar(
+        "UPDATE animal SET arquivado_em = CURRENT_TIMESTAMP WHERE id = %s AND arquivado_em IS NULL",
+        (animal_id,),
+    )
 
 
 def deletar_animal(animal_id: int) -> bool:
-    return _id_valido(animal_id) and _gravar("DELETE FROM Animal WHERE id = %s", (animal_id,))
+    return arquivar_animal(animal_id)
 
-# 3. CRUD: Perguntas (FK: id_animal)
+
+# CRUD de perguntas e opções. Os IDs das opções são locais à pergunta.
+def _inserir_alternativas(cursor, pergunta_id, opcoes):
+    cursor.executemany(
+        "INSERT INTO alternativa (id_pergunta, id, texto) VALUES (%s, %s, %s)",
+        [(pergunta_id, numero, texto) for numero, texto in enumerate(opcoes, 1)],
+    )
+
+
 def criar_pergunta(
     enunciado: str, resposta: str, id_animal: int, pontuacao: int = 10,
     *, alternativas: tuple[str, ...] | None = None, dificuldade: str = "Facil",
@@ -99,101 +175,221 @@ def criar_pergunta(
         return False
     if not _id_valido(id_animal) or not _pergunta_valida(enunciado, resposta, pontuacao):
         return False
-    sql = """
-        INSERT INTO Perguntas (enunciado, resposta, pontuacao, id_animal,
-                               alternativa_a, alternativa_b, alternativa_c, alternativa_d, dificuldade)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-    """
-    return _gravar(sql, (enunciado.strip(), resposta.strip().upper(), pontuacao, id_animal, *opcoes, dificuldade))
+    correta = ord(resposta.strip().upper()) - ord("A") + 1
+    if correta > len(opcoes):
+        return False
+    try:
+        with abrir_cursor(escrita=True) as cursor:
+            cursor.execute(
+                "INSERT INTO pergunta (enunciado, pontuacao, id_animal, dificuldade) VALUES (%s, %s, %s, %s)",
+                (enunciado.strip(), pontuacao, id_animal, dificuldade),
+            )
+            pergunta_id = cursor.lastrowid
+            _inserir_alternativas(cursor, pergunta_id, opcoes)
+            cursor.execute(
+                "UPDATE pergunta SET id_alternativa_correta = %s WHERE id = %s", (correta, pergunta_id)
+            )
+    except IntegrityError as erro:
+        if erro.errno in CONFLITOS_DE_INTEGRIDADE:
+            return False
+        raise
+    return True
+
+
+_PERGUNTAS_PUBLICADAS = """
+    SELECT p.*, a.nome AS animal, GROUP_CONCAT(b.nome ORDER BY b.nome SEPARATOR ', ') AS bioma
+    FROM pergunta p
+    JOIN animal a ON a.id = p.id_animal
+    JOIN animal_bioma ab ON ab.id_animal = a.id
+    JOIN bioma b ON b.id = ab.id_bioma
+    WHERE p.arquivado_em IS NULL AND a.arquivado_em IS NULL AND b.arquivado_em IS NULL
+      AND p.id_alternativa_correta IS NOT NULL
+      AND EXISTS (SELECT 1 FROM alternativa op WHERE op.id_pergunta = p.id LIMIT 1 OFFSET 1)
+"""
+
+
+def _consultar_perguntas(sql, params):
+    with abrir_cursor() as cursor:
+        cursor.execute(sql, params)
+        perguntas = cursor.fetchall()
+        if not perguntas:
+            return []
+        por_id = {pergunta["id"]: pergunta for pergunta in perguntas}
+        for pergunta in perguntas:
+            pergunta["alternativas"] = []
+        marcadores = ", ".join(["%s"] * len(por_id))
+        cursor.execute(
+            f"SELECT id_pergunta, id, texto FROM alternativa WHERE id_pergunta IN ({marcadores}) ORDER BY id",
+            tuple(por_id),
+        )
+        for opcao in cursor.fetchall():
+            por_id[opcao["id_pergunta"]]["alternativas"].append(opcao)
+        return perguntas
 
 
 def listar_perguntas_por_bioma(id_bioma: int | None = None) -> list[dict]:
-    sql = """
-        SELECT p.*, a.nome AS animal, b.nome AS bioma
-        FROM Perguntas p
-        JOIN Animal a ON a.id = p.id_animal
-        JOIN Bioma b ON b.id = a.id_bioma
-    """
-    return _listar_por_bioma(sql, id_bioma, "p.id")
+    sql = _PERGUNTAS_PUBLICADAS
+    params = ()
+    if id_bioma is not None:
+        if not _id_valido(id_bioma):
+            return []
+        sql += " AND b.id = %s"
+        params = (id_bioma,)
+    return _consultar_perguntas(sql + " GROUP BY p.id, a.id ORDER BY p.id", params)
+
+
+def listar_perguntas_disponiveis(id_usuario: int | None = None, limite: int = 10) -> list[dict]:
+    if not _id_valido(limite):
+        return []
+    sql = _PERGUNTAS_PUBLICADAS
+    params = ()
+    if id_usuario is not None:
+        if not _id_valido(id_usuario):
+            return []
+        sql += """
+            AND NOT EXISTS (
+                SELECT 1 FROM tentativa t WHERE t.id_pergunta = p.id AND t.id_usuario = %s
+            )
+        """
+        params = (id_usuario,)
+    return _consultar_perguntas(sql + " GROUP BY p.id, a.id ORDER BY RAND() LIMIT %s", (*params, limite))
 
 
 def atualizar_pergunta(
     pergunta_id: int, enunciado: str, resposta: str, pontuacao: int, id_animal: int,
     *, alternativas: tuple[str, ...] | None = None, dificuldade: str | None = None,
 ) -> bool:
-    # Alternativas e dificuldade são opcionais na edição de uma pergunta existente.
-    opcoes = _alternativas_limpas(alternativas) if alternativas is not None else (None,) * 4
-    if opcoes is None or (dificuldade is not None and dificuldade not in DIFICULDADES):
-        return False
     if not (_id_valido(pergunta_id) and _id_valido(id_animal)):
         return False
     if not _pergunta_valida(enunciado, resposta, pontuacao):
         return False
-    sql = """
-        UPDATE Perguntas SET enunciado = %s, resposta = %s, pontuacao = %s, id_animal = %s,
-            alternativa_a = COALESCE(%s, alternativa_a), alternativa_b = COALESCE(%s, alternativa_b),
-            alternativa_c = COALESCE(%s, alternativa_c), alternativa_d = COALESCE(%s, alternativa_d),
-            dificuldade = COALESCE(%s, dificuldade)
-        WHERE id = %s
-    """
-    params = (enunciado.strip(), resposta.strip().upper(), pontuacao, id_animal, *opcoes, dificuldade, pergunta_id)
-    return _gravar(sql, params)
+    opcoes = _alternativas_limpas(alternativas) if alternativas is not None else None
+    if (alternativas is not None and opcoes is None) or (dificuldade is not None and dificuldade not in DIFICULDADES):
+        return False
+    correta = ord(resposta.strip().upper()) - ord("A") + 1
+    try:
+        with abrir_cursor(escrita=True) as cursor:
+            cursor.execute("SELECT * FROM pergunta WHERE id = %s FOR UPDATE", (pergunta_id,))
+            atual = cursor.fetchone()
+            if atual is None:
+                return False
+            cursor.execute("SELECT id, texto FROM alternativa WHERE id_pergunta = %s ORDER BY id", (pergunta_id,))
+            atuais = {opcao["id"]: opcao["texto"] for opcao in cursor.fetchall()}
+            novas = dict(enumerate(opcoes, 1)) if opcoes is not None else atuais
+            if correta not in novas:
+                return False
+            if (novas, correta, enunciado.strip(), id_animal) != (
+                atuais, atual["id_alternativa_correta"], atual["enunciado"], atual["id_animal"],
+            ):
+                cursor.execute("SELECT 1 FROM tentativa WHERE id_pergunta = %s LIMIT 1", (pergunta_id,))
+                if cursor.fetchone() is not None:
+                    return False
+            if novas != atuais:
+                cursor.execute("UPDATE pergunta SET id_alternativa_correta = NULL WHERE id = %s", (pergunta_id,))
+                cursor.execute("DELETE FROM alternativa WHERE id_pergunta = %s", (pergunta_id,))
+                _inserir_alternativas(cursor, pergunta_id, opcoes)
+            cursor.execute(
+                """UPDATE pergunta SET enunciado = %s, id_alternativa_correta = %s,
+                    pontuacao = %s, id_animal = %s, dificuldade = COALESCE(%s, dificuldade)
+                    WHERE id = %s""",
+                (enunciado.strip(), correta, pontuacao, id_animal, dificuldade, pergunta_id),
+            )
+    except IntegrityError as erro:
+        if erro.errno in CONFLITOS_DE_INTEGRIDADE:
+            return False
+        raise
+    return True
+
+
+def arquivar_pergunta(pergunta_id: int) -> bool:
+    return _id_valido(pergunta_id) and _gravar(
+        "UPDATE pergunta SET arquivado_em = CURRENT_TIMESTAMP WHERE id = %s AND arquivado_em IS NULL",
+        (pergunta_id,),
+    )
 
 
 def deletar_pergunta(pergunta_id: int) -> bool:
-    return _id_valido(pergunta_id) and _gravar("DELETE FROM Perguntas WHERE id = %s", (pergunta_id,))
+    return arquivar_pergunta(pergunta_id)
 
-# 4. CRUD: Usuários
+
+# CRUD de usuários.
 def cadastrar_ou_buscar_usuario(nome: str) -> dict | None:
     if not _texto_valido(nome, 100):
         return None
     with abrir_cursor(escrita=True) as cursor:
         params = (nome.strip(),)
-        cursor.execute("INSERT INTO Usuarios (nome) VALUES (%s) ON DUPLICATE KEY UPDATE id = id", params)
-        cursor.execute("SELECT id, nome FROM Usuarios WHERE nome = %s", params)
+        cursor.execute("INSERT INTO usuario (nome) VALUES (%s) ON DUPLICATE KEY UPDATE id = id", params)
+        cursor.execute("SELECT id, nome FROM usuario WHERE nome = %s", params)
         return cursor.fetchone()
 
 
 def listar_usuarios() -> list[dict]:
-    return _listar("SELECT * FROM Usuarios ORDER BY nome, id")
+    return _listar("SELECT * FROM usuario ORDER BY nome, id")
 
 
 def atualizar_usuario(usuario_id: int, novo_nome: str) -> bool:
-    if not _id_valido(usuario_id) or not _texto_valido(novo_nome, 100):
-        return False
-    return _gravar("UPDATE Usuarios SET nome = %s WHERE id = %s", (novo_nome.strip(), usuario_id))
+    return _id_valido(usuario_id) and _texto_valido(novo_nome, 100) and _gravar(
+        "UPDATE usuario SET nome = %s WHERE id = %s", (novo_nome.strip(), usuario_id)
+    )
 
 
 def deletar_usuario(usuario_id: int) -> bool:
-    return _id_valido(usuario_id) and _gravar("DELETE FROM Usuarios WHERE id = %s", (usuario_id,))
+    return _id_valido(usuario_id) and _gravar("DELETE FROM usuario WHERE id = %s", (usuario_id,))
 
-# 5. Respostas dos usuários e ranking
-def registrar_resposta_usuario(id_usuario: int, id_pergunta: int, acertou: bool) -> bool:
-    # Em caso de erro, o registro vale zero e ainda conta como tentativa.
-    if not (_id_valido(id_usuario) and _id_valido(id_pergunta) and isinstance(acertou, bool)):
-        return False
-    sql = """
-        INSERT INTO Respostas_Usuarios (id_usuario, id_perguntas, pontuacao_total)
-        SELECT %s, id, CASE WHEN %s THEN pontuacao ELSE 0 END FROM Perguntas WHERE id = %s
-    """
-    return _gravar(sql, (id_usuario, acertou, id_pergunta))
+
+# A tentativa devolve os pontos da escrita confirmada para que o resumo use o mesmo valor.
+def registrar_resposta_usuario(id_usuario: int, id_pergunta: int, id_alternativa: int) -> dict | None:
+    if not all(_id_valido(valor) for valor in (id_usuario, id_pergunta, id_alternativa)):
+        return None
+    try:
+        with abrir_cursor(escrita=True) as cursor:
+            cursor.execute(
+                """
+                SELECT p.pontuacao, p.id_alternativa_correta, g.texto AS texto_correto
+                FROM pergunta p JOIN alternativa op ON op.id_pergunta = p.id
+                JOIN alternativa g ON g.id_pergunta = p.id AND g.id = p.id_alternativa_correta
+                WHERE p.id = %s AND op.id = %s AND p.arquivado_em IS NULL
+                  AND p.id_alternativa_correta IS NOT NULL
+                FOR UPDATE
+                """,
+                (id_pergunta, id_alternativa),
+            )
+            pergunta = cursor.fetchone()
+            if pergunta is None:
+                return None
+            acertou = id_alternativa == pergunta["id_alternativa_correta"]
+            pontos = pergunta["pontuacao"] if acertou else 0
+            cursor.execute(
+                """
+                INSERT INTO tentativa (id_usuario, id_pergunta, id_alternativa_escolhida, pontos_ganhos)
+                VALUES (%s, %s, %s, %s)
+                """,
+                (id_usuario, id_pergunta, id_alternativa, pontos),
+            )
+            return {
+                "acertou": acertou, "pontos": pontos, "id_correta": pergunta["id_alternativa_correta"],
+                "texto_correto": pergunta["texto_correto"],
+            }
+    except IntegrityError as erro:
+        if erro.errno in CONFLITOS_DE_INTEGRIDADE:
+            return None
+        raise
 
 
 def obter_ranking(limite: int = 10) -> list[dict]:
     if not _id_valido(limite):
         return []
-    sql = """
-        SELECT u.id, u.nome, COALESCE(SUM(r.pontuacao_total), 0) AS pontos
-        FROM Usuarios u
-        LEFT JOIN Respostas_Usuarios r ON r.id_usuario = u.id
+    return _listar(
+        """
+        SELECT u.id, u.nome, COALESCE(SUM(t.pontos_ganhos), 0) AS pontos
+        FROM usuario u LEFT JOIN tentativa t ON t.id_usuario = u.id
         GROUP BY u.id, u.nome
         ORDER BY pontos DESC, u.nome, u.id
         LIMIT %s
-    """
-    return _listar(sql, (limite,))
+        """,
+        (limite,),
+    )
 
 
 def limpar_historico_usuario(id_usuario: int) -> bool:
-    if not _id_valido(id_usuario):
-        return False
-    return _gravar("DELETE FROM Respostas_Usuarios WHERE id_usuario = %s", (id_usuario,))
+    return _id_valido(id_usuario) and _gravar("DELETE FROM tentativa WHERE id_usuario = %s", (id_usuario,))

@@ -4,13 +4,13 @@ perguntas = buscar_perguntas()
 
 if perguntas:
     pergunta = perguntas[0]
-
     print(pergunta["enunciado"])
-    alternativas = gerar_alternativas(pergunta)
 
-    for letra in ["A", "B", "C", "D"]:
-        print(f"{letra}) {alternativas[letra]}")
+    for letra, opcao in gerar_alternativas(pergunta).items():
+        print(f"{letra}) {opcao['texto']}")
+        if opcao["id"] == pergunta["id_alternativa_correta"]:
+            gabarito = letra
 
-    print("Gabarito:", alternativas["correta"])
+    print("Gabarito:", gabarito)
 else:
     print("Nenhuma pergunta encontrada.")

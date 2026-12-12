@@ -9,11 +9,12 @@ from database import (
     cadastrar_ou_buscar_usuario,
     listar_animais,
     listar_biomas,
+    listar_perguntas_disponiveis,
     obter_ranking,
     registrar_resposta_usuario,
 )
 from perguntas import gerar_alternativas
-from respostas import validar_resposta, verificar_resposta
+from respostas import validar_resposta
 
 PERGUNTAS_POR_PARTIDA = 10
 
@@ -45,32 +46,7 @@ def _obter_jogador() -> dict | None:
 
 
 def _buscar_perguntas_disponiveis(id_usuario: int) -> list[dict]:
-    """Retorna perguntas ainda nao respondidas pelo jogador, sem alterar o banco."""
-    consulta = """
-        SELECT
-            p.id, p.enunciado, p.resposta, p.pontuacao,
-            p.alternativa_a, p.alternativa_b,
-            p.alternativa_c, p.alternativa_d,
-            p.dificuldade,
-            a.nome AS animal,
-            a.descricao AS descricao_animal,
-            b.nome AS bioma,
-            b.descricao AS descricao_bioma
-        FROM Perguntas AS p
-        INNER JOIN Animal AS a ON a.id = p.id_animal
-        INNER JOIN Bioma AS b ON b.id = a.id_bioma
-        WHERE NOT EXISTS (
-            SELECT 1
-            FROM Respostas_Usuarios AS ru
-            WHERE ru.id_perguntas = p.id
-              AND ru.id_usuario = %s
-        )
-        ORDER BY RAND()
-        LIMIT %s
-    """
-    with abrir_cursor() as cursor:
-        cursor.execute(consulta, (id_usuario, PERGUNTAS_POR_PARTIDA))
-        return cursor.fetchall()
+    return listar_perguntas_disponiveis(id_usuario, PERGUNTAS_POR_PARTIDA)
 
 
 def jogar() -> None:
@@ -92,56 +68,61 @@ def jogar() -> None:
     apresentadas = 0
 
     print(f"\nA partida tera {total} pergunta(s).")
-    print("Digite A, B, C ou D. Digite 0 para encerrar a partida.\n")
+    print("Digite a letra da alternativa. Digite 0 para encerrar a partida.\n")
 
     for numero, pergunta in enumerate(perguntas, start=1):
         apresentadas += 1
         alternativas = gerar_alternativas(pergunta)
         _titulo(f"PERGUNTA {numero}/{total}")
         print(f"Animal: {pergunta['animal']}")
-        print(f"Bioma cadastrado: {pergunta['bioma']}")
+        print(f"Biomas cadastrados: {pergunta['bioma']}")
         print(f"Dificuldade: {pergunta.get('dificuldade', 'Nao informada')}")
         print(f"\n{pergunta['enunciado']}\n")
 
-        for letra in ("A", "B", "C", "D"):
-            print(f"  {letra}) {alternativas[letra]}")
+        for letra, opcao in alternativas.items():
+            print(f"  {letra}) {opcao['texto']}")
 
         while True:
             resposta = input("\nSua resposta: ").strip()
             if resposta == "0":
                 print("Partida encerrada pelo jogador.")
                 break
-            resposta = validar_resposta(resposta)
+            resposta = validar_resposta(resposta, alternativas)
             if resposta is not None:
                 break
-            print("Opcao invalida. Digite A, B, C, D ou 0.")
+            print(f"Opcao invalida. Digite {', '.join(alternativas)} ou 0.")
 
         if resposta == "0":
             break
 
-        acertou = verificar_resposta(resposta, alternativas)
         try:
-            registrada = registrar_resposta_usuario(
-                jogador["id"], pergunta["id"], acertou
+            tentativa = registrar_resposta_usuario(
+                jogador["id"], pergunta["id"], alternativas[resposta]["id"]
             )
         except mysql.connector.Error as erro:
             print(f"\nNao foi possivel salvar a resposta no MySQL: {erro}")
             print("A partida foi interrompida para evitar perda de consistencia.")
             break
 
-        if not registrada:
+        if tentativa is None:
             print("Esta resposta nao foi registrada (pode ja existir no historico).")
             continue
 
-        if acertou:
-            pontos = pergunta["pontuacao"]
+        pontos = tentativa["pontos"]
+        pontos_partida += pontos
+        if tentativa["acertou"]:
             acertos += 1
-            pontos_partida += pontos
             print(f"\nResposta correta! +{pontos} ponto(s).")
         else:
-            correta = alternativas["correta"]
+            correta = next(
+                (letra for letra, opcao in alternativas.items() if opcao["id"] == tentativa["id_correta"]),
+                None,
+            )
             print("\nResposta incorreta.")
-            print(f"Resposta certa: {correta}) {alternativas[correta]}")
+            gabarito = tentativa["texto_correto"]
+            if correta is not None:
+                gabarito = f"{correta}) {gabarito}"
+            print(f"Resposta certa: {gabarito}")
 
         print(f"Pontuacao nesta partida: {pontos_partida}")
 
@@ -166,7 +147,7 @@ def consultar_animais() -> None:
         cientifico = animal.get("nome_cientifico") or "Nao informado"
         descricao = animal.get("descricao") or "Sem descricao."
         print(f"\n{animal['nome']} ({cientifico})")
-        print(f"Bioma: {animal['nome_bioma']}")
+        print(f"Biomas: {animal['nome_bioma']}")
         print(f"Descricao: {descricao}")
     _pausar()
 
