@@ -57,7 +57,11 @@ mysql -h localhost -u zooquiz -p zooquiz < cadastrosBanco.sql
 
 `schema.sql` cria só a estrutura. As duas cargas cadastram 12 animais e 43 perguntas no total.
 Elas encontram os biomas pelo nome, os animais pelo nome científico e as perguntas pelo código
-da carga. É possível executá-las novamente e preservar perguntas já cadastradas.
+da carga. Para atualizar uma instalação existente, execute `python migrar_banco.py --aplicar`.
+Em bancos que já têm a tabela `tentativa`, esse comando acrescenta a coluna `explicacao` quando
+necessário e sincroniza as duas cargas. O sufixo `@2` identifica a segunda edição da pergunta. A publicação
+arquiva a edição anterior com suas alternativas e tentativas. Cada jogador pontua uma única
+vez por pergunta, mesmo quando há mais de uma edição. Reexecutar a carga preserva o histórico.
 
 ### Banco existente
 
@@ -69,10 +73,11 @@ python migrar_banco.py
 python migrar_banco.py --aplicar
 ```
 
-O primeiro comando prepara e valida uma cópia. O segundo prepara uma nova cópia, verifica se o
+Para o esquema legado, o primeiro comando prepara e valida uma cópia. O segundo prepara uma nova cópia, verifica se o
 legado permaneceu igual durante a preparação e troca as tabelas no banco indicado por `DB_NAME`.
 As tabelas anteriores ficam em um banco separado, com o nome mostrado na saída.
 
+Para um banco com as tabelas antigas, a migração também confere o histórico original.
 Quando o banco tiver os vínculos incorretos da carga antiga com IDs fixos, use
 `--corrigir-vinculos-carga` para aplicar os biomas oficiais da carga às espécies conhecidas.
 Os usuários, as perguntas e os pontos históricos são preservados. A data e a alternativa marcada
@@ -104,6 +109,7 @@ criar_pergunta(
     pontuacao=10,
     alternativas=("Frutos de palmeiras", "Peixes", "Raízes aquáticas", "Insetos"),
     dificuldade="Facil",
+    explicacao="As ariranhas caçam nos rios e a maior parte de sua dieta vem da pesca.",
 )
 ```
 
@@ -121,11 +127,14 @@ Defina `DB_DEBUG=1` no `.env` para ver os prints de conexão e de erros do banco
 
 ## Menu
 
-1. Iniciar partida: identifica/cadastra o jogador, apresenta perguntas ainda nao respondidas por ele e registra cada resposta.
-2. Consultar animais: lista os animais e seus biomas associados.
-3. Consultar biomas: lista os biomas cadastrados.
-4. Ver ranking: soma os pontos registrados em `tentativa`.
-0. Sair.
+1. Iniciar partida. Até dez perguntas inéditas por perfil, distribuídas por espécie e dificuldade. Após responder, o jogador vê a explicação e os biomas. O resumo oferece treino dos erros da rodada.
+2. Consultar animais. Escolha uma ficha e digite D para consultar as descobertas feitas por um perfil.
+3. Consultar biomas. Escolha um bioma para explorar suas espécies e abrir as fichas.
+4. Ver pontos acumulados. O ranking soma as primeiras tentativas confirmadas no modo clássico.
+5. Revisar meus erros. Refaça as perguntas cuja escolha original foi registrada como incorreta. A revisão usa a edição ativa e não altera o placar. Respostas legadas sem escolha conhecida ficam fora dessa lista.
+6. Duelo local. Dois jogadores respondem às mesmas cinco perguntas (ou às disponíveis). As letras ficam ocultas num terminal interativo. Cada questão vale depois que ambos respondem e o placar do duelo é independente do ranking geral.
+
+Digite 0 para sair.
 
 ## Integracao e persistencia
 

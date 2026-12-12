@@ -146,7 +146,18 @@ def migrar(aplicar, corrigir):
         cursor.execute("SHOW TABLES")
         tabelas = {linha[0] for linha in cursor.fetchall()}
         if tabelas == set(TABELAS_NOVAS):
-            print(f"{banco} já está no schema novo.")
+            cursor.execute("SHOW COLUMNS FROM pergunta LIKE 'explicacao'")
+            falta_coluna = cursor.fetchone() is None
+            if aplicar:
+                if falta_coluna:
+                    cursor.execute("ALTER TABLE pergunta ADD COLUMN explicacao TEXT AFTER enunciado")
+                for carga in ("primeiroCadastro.sql", "cadastrosBanco.sql"):
+                    executar_arquivo(cursor, carga)
+                print(f"Conteúdo atualizado em {banco}.")
+            elif falta_coluna:
+                print("Use --aplicar para adicionar a explicação e atualizar as perguntas.")
+            else:
+                print(f"{banco} já tem a coluna de explicação. Use --aplicar para sincronizar as cargas.")
             return
         if tabelas != set(TABELAS_ANTIGAS):
             raise RuntimeError(f"As tabelas de {banco} não correspondem ao schema legado esperado.")

@@ -34,6 +34,7 @@ CREATE TABLE pergunta (
     codigo_carga VARCHAR(80) UNIQUE,
     id_animal INT NOT NULL,
     enunciado TEXT NOT NULL,
+    explicacao TEXT,
     pontuacao INT NOT NULL DEFAULT 10,
     dificuldade ENUM('Facil', 'Medio', 'Dificil') NOT NULL,
     id_alternativa_correta TINYINT UNSIGNED,

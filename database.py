@@ -1,3 +1,5 @@
+from collections import Counter
+from random import shuffle
 from string import ascii_letters
 
 from mysql.connector import IntegrityError
@@ -115,7 +117,10 @@ def listar_animais(id_bioma: int | None = None) -> list[dict]:
     """
     params = ()
     if id_bioma is not None:
-        sql += " AND b.id = %s"
+        sql += """ AND EXISTS (
+            SELECT 1 FROM animal_bioma filtro JOIN bioma escolhido ON escolhido.id = filtro.id_bioma
+            WHERE filtro.id_animal = a.id AND filtro.id_bioma = %s AND escolhido.arquivado_em IS NULL
+        )"""
         params = (id_bioma,)
     return _listar(sql + " GROUP BY a.id ORDER BY a.nome, a.id", params)
 
@@ -168,7 +173,7 @@ def _inserir_alternativas(cursor, pergunta_id, opcoes):
 
 def criar_pergunta(
     enunciado: str, resposta: str, id_animal: int, pontuacao: int = 10,
-    *, alternativas: tuple[str, ...] | None = None, dificuldade: str = "Facil",
+    *, alternativas: tuple[str, ...] | None = None, dificuldade: str = "Facil", explicacao: str | None = None,
 ) -> bool:
     opcoes = _alternativas_limpas(alternativas)
     if opcoes is None or dificuldade not in DIFICULDADES:
@@ -181,8 +186,8 @@ def criar_pergunta(
     try:
         with abrir_cursor(escrita=True) as cursor:
             cursor.execute(
-                "INSERT INTO pergunta (enunciado, pontuacao, id_animal, dificuldade) VALUES (%s, %s, %s, %s)",
-                (enunciado.strip(), pontuacao, id_animal, dificuldade),
+                "INSERT INTO pergunta (enunciado, pontuacao, id_animal, dificuldade, explicacao) VALUES (%s, %s, %s, %s, %s)",
+                (enunciado.strip(), pontuacao, id_animal, dificuldade, explicacao),
             )
             pergunta_id = cursor.lastrowid
             _inserir_alternativas(cursor, pergunta_id, opcoes)
@@ -208,10 +213,12 @@ _PERGUNTAS_PUBLICADAS = """
 """
 
 
-def _consultar_perguntas(sql, params):
+def _consultar_perguntas(sql, params, limite_rodada=None):
     with abrir_cursor() as cursor:
         cursor.execute(sql, params)
         perguntas = cursor.fetchall()
+        if limite_rodada is not None:
+            perguntas = _montar_rodada(perguntas, limite_rodada)
         if not perguntas:
             return []
         por_id = {pergunta["id"]: pergunta for pergunta in perguntas}
@@ -238,6 +245,18 @@ def listar_perguntas_por_bioma(id_bioma: int | None = None) -> list[dict]:
     return _consultar_perguntas(sql + " GROUP BY p.id, a.id ORDER BY p.id", params)
 
 
+# A primeira tentativa vale para todas as edições da mesma pergunta da carga.
+_SEM_TENTATIVA = """
+    NOT EXISTS (
+        SELECT 1 FROM tentativa t JOIN pergunta vista ON vista.id = t.id_pergunta
+        WHERE t.id_usuario = %s AND (
+            vista.id = p.id OR
+            SUBSTRING_INDEX(vista.codigo_carga, '@', 1) = SUBSTRING_INDEX(p.codigo_carga, '@', 1)
+        )
+    )
+"""
+
+
 def listar_perguntas_disponiveis(id_usuario: int | None = None, limite: int = 10) -> list[dict]:
     if not _id_valido(limite):
         return []
@@ -246,18 +265,59 @@ def listar_perguntas_disponiveis(id_usuario: int | None = None, limite: int = 10
     if id_usuario is not None:
         if not _id_valido(id_usuario):
             return []
-        sql += """
-            AND NOT EXISTS (
-                SELECT 1 FROM tentativa t WHERE t.id_pergunta = p.id AND t.id_usuario = %s
-            )
-        """
+        sql += " AND " + _SEM_TENTATIVA
         params = (id_usuario,)
-    return _consultar_perguntas(sql + " GROUP BY p.id, a.id ORDER BY RAND() LIMIT %s", (*params, limite))
+    return _consultar_perguntas(sql + " GROUP BY p.id, a.id", params, limite)
+
+
+def _montar_rodada(candidatas, limite):
+    shuffle(candidatas)
+    total = min(limite, len(candidatas))
+    rodada = []
+    por_especie = Counter()
+    for posicao in range(total):
+        # Começa no fácil, passa pelo médio e termina no difícil, conforme o acervo disponível.
+        nivel = round(2 * posicao / max(1, total - 1))
+
+        def prioridade(pergunta):
+            distancia = abs(DIFICULDADES.index(pergunta["dificuldade"]) - nivel)
+            return distancia, por_especie[pergunta["id_animal"]]
+
+        escolhida = min(candidatas, key=prioridade)
+        rodada.append(escolhida)
+        por_especie[escolhida["id_animal"]] += 1
+        candidatas.remove(escolhida)
+    return rodada
+
+
+def listar_erros_usuario(id_usuario: int) -> list[dict]:
+    # Escolhas desconhecidas do banco legado não permitem identificar um erro com certeza.
+    sql = _PERGUNTAS_PUBLICADAS + """
+        AND EXISTS (
+            SELECT 1 FROM tentativa t JOIN pergunta vista ON vista.id = t.id_pergunta
+            WHERE t.id_usuario = %s AND t.id_alternativa_escolhida <> vista.id_alternativa_correta
+              AND (vista.id = p.id OR
+                   SUBSTRING_INDEX(vista.codigo_carga, '@', 1) = SUBSTRING_INDEX(p.codigo_carga, '@', 1))
+        )
+        GROUP BY p.id, a.id ORDER BY a.nome, p.id
+    """
+    return _consultar_perguntas(sql, (id_usuario,))
+
+
+def listar_descobertas(id_usuario: int, id_animal: int) -> list[dict]:
+    return _listar("""
+        SELECT DISTINCT vista.enunciado, COALESCE(vista.explicacao, atual.explicacao, g.texto) AS descoberta
+        FROM tentativa t JOIN pergunta vista ON vista.id = t.id_pergunta
+        JOIN alternativa g ON g.id_pergunta = vista.id AND g.id = vista.id_alternativa_correta
+        LEFT JOIN pergunta atual ON atual.codigo_carga = CONCAT(vista.codigo_carga, '@2')
+        WHERE t.id_usuario = %s AND vista.id_animal = %s
+        ORDER BY vista.enunciado
+    """, (id_usuario, id_animal))
 
 
 def atualizar_pergunta(
     pergunta_id: int, enunciado: str, resposta: str, pontuacao: int, id_animal: int,
-    *, alternativas: tuple[str, ...] | None = None, dificuldade: str | None = None,
+    *, alternativas: tuple[str, ...] | None = None, dificuldade: str | None = None, explicacao: str | None = None,
 ) -> bool:
     if not (_id_valido(pergunta_id) and _id_valido(id_animal)):
         return False
@@ -290,9 +350,10 @@ def atualizar_pergunta(
                 _inserir_alternativas(cursor, pergunta_id, opcoes)
             cursor.execute(
                 """UPDATE pergunta SET enunciado = %s, id_alternativa_correta = %s,
-                    pontuacao = %s, id_animal = %s, dificuldade = COALESCE(%s, dificuldade)
+                    pontuacao = %s, id_animal = %s, dificuldade = COALESCE(%s, dificuldade),
+                    explicacao = COALESCE(%s, explicacao)
                     WHERE id = %s""",
-                (enunciado.strip(), correta, pontuacao, id_animal, dificuldade, pergunta_id),
+                (enunciado.strip(), correta, pontuacao, id_animal, dificuldade, explicacao, pergunta_id),
             )
     except IntegrityError as erro:
         if erro.errno in CONFLITOS_DE_INTEGRIDADE:
@@ -323,6 +384,11 @@ def cadastrar_ou_buscar_usuario(nome: str) -> dict | None:
         return cursor.fetchone()
 
 
+def buscar_usuario(nome: str) -> dict | None:
+    registros = _listar("SELECT id, nome FROM usuario WHERE nome = %s", (nome.strip(),))
+    return registros[0] if registros else None
+
+
 def listar_usuarios() -> list[dict]:
     return _listar("SELECT * FROM usuario ORDER BY nome, id")
 
@@ -349,10 +415,9 @@ def registrar_resposta_usuario(id_usuario: int, id_pergunta: int, id_alternativa
                 FROM pergunta p JOIN alternativa op ON op.id_pergunta = p.id
                 JOIN alternativa g ON g.id_pergunta = p.id AND g.id = p.id_alternativa_correta
                 WHERE p.id = %s AND op.id = %s AND p.arquivado_em IS NULL
-                  AND p.id_alternativa_correta IS NOT NULL
-                FOR UPDATE
-                """,
-                (id_pergunta, id_alternativa),
+                  AND p.id_alternativa_correta IS NOT NULL AND
+                """ + _SEM_TENTATIVA + " FOR UPDATE",
+                (id_pergunta, id_alternativa, id_usuario),
             )
             pergunta = cursor.fetchone()
             if pergunta is None:
