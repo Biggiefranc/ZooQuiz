@@ -131,5 +131,19 @@ JOIN pergunta nova ON nova.codigo_carga = c.codigo
 SET anterior.arquivado_em = CURRENT_TIMESTAMP
 WHERE anterior.arquivado_em IS NULL AND nova.id_alternativa_correta IS NOT NULL;
 
+-- Roteiro editorial do Cerrado. A ocorrência da espécie em outros biomas
+-- não inclui o encontro em outra missão.
+INSERT INTO encontro_campo (codigo, id_bioma, id_animal, ordem, titulo)
+SELECT e.codigo, b.id, a.id, e.ordem, e.titulo
+FROM (
+    SELECT 'cerrado-camera' AS codigo, 'Chrysocyon brachyurus' AS especie, 1 AS ordem,
+           'Primeira observação' AS titulo
+    UNION ALL SELECT 'cerrado-sementes', 'Chrysocyon brachyurus', 2, 'O destino das sementes'
+    UNION ALL SELECT 'cerrado-corredor', 'Panthera onca', 3, 'Duas matas e uma passagem'
+) AS e
+JOIN bioma b ON b.nome = 'Cerrado'
+JOIN animal a ON a.nome_cientifico = e.especie
+ON DUPLICATE KEY UPDATE codigo = encontro_campo.codigo;
+
 COMMIT;
 DROP TEMPORARY TABLE carga_pergunta;

@@ -59,7 +59,7 @@ mysql -h localhost -u zooquiz -p zooquiz < cadastrosBanco.sql
 Elas encontram os biomas pelo nome, os animais pelo nome científico e as perguntas pelo código
 da carga. Para atualizar uma instalação existente, execute `python migrar_banco.py --aplicar`.
 Em bancos que já têm a tabela `tentativa`, esse comando acrescenta a coluna `explicacao` quando
-necessário e sincroniza as duas cargas. O sufixo `@2` identifica a segunda edição da pergunta. A publicação
+necessário, cria as tabelas de campo e sincroniza as duas cargas. O sufixo `@2` identifica a segunda edição da pergunta. A publicação
 arquiva a edição anterior com suas alternativas e tentativas. Cada jogador pontua uma única
 vez por pergunta, mesmo quando há mais de uma edição. Reexecutar a carga preserva o histórico.
 
@@ -133,6 +133,12 @@ Defina `DB_DEBUG=1` no `.env` para ver os prints de conexão e de erros do banco
 4. Ver pontos acumulados. O ranking soma as primeiras tentativas confirmadas no modo clássico.
 5. Revisar meus erros. Refaça as perguntas cuja escolha original foi registrada como incorreta. A revisão usa a edição ativa e não altera o placar. Respostas legadas sem escolha conhecida ficam fora dessa lista.
 6. Duelo local. Dois jogadores respondem às mesmas cinco perguntas (ou às disponíveis). As letras ficam ocultas num terminal interativo. Cada questão vale depois que ambos respondem e o placar do duelo é independente do ranking geral.
+
+7. Expedição no Cerrado e diário de campo. Entre com seu perfil para percorrer a trilha ou reler as descobertas.
+
+Na trilha, consulte até duas evidências para identificar o visitante, compare registros de transporte de sementes e desenhe uma passagem entre duas matas. O guia permite rever uma hipótese ou reposicionar a faixa no mapa. Cada observação entra no diário assim que é registrada. Você pode sair com 0 e refazer a trilha desde o começo para investigar outra pista. As fichas dos animais também mostram suas notas de campo.
+
+Os três encontros têm local, espécie e ordem definidos em `encontro_campo`. O roteiro interativo fica em `expedicao.py`. A tabela `nota_campo` guarda cada descoberta uma vez por perfil e encontro. O ranking continua usando as tentativas do quiz.
 
 Digite 0 para sair.
 

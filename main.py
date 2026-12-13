@@ -13,12 +13,14 @@ from database import (
     cadastrar_ou_buscar_usuario,
     listar_descobertas,
     listar_erros_usuario,
+    ler_diario_campo,
     listar_animais,
     listar_biomas,
     listar_perguntas_disponiveis,
     obter_ranking,
     registrar_resposta_usuario,
 )
+from expedicao import expedicao_cerrado
 from perguntas import gerar_alternativas
 from respostas import validar_resposta
 
@@ -253,12 +255,15 @@ def consultar_animais(id_bioma=None) -> None:
             jogador = _obter_jogador(cadastrar=False)
             if jogador:
                 notas = listar_descobertas(jogador["id"], animal["id"])
-                if notas:
+                campo = ler_diario_campo(jogador["id"], animal["id"])
+                if notas or campo:
                     print(f"Descobertas de {jogador['nome']}:")
                     for nota in notas:
                         print(f"  • {nota['descoberta']}")
+                    for nota in campo:
+                        print(f"  • Campo · {nota['titulo']} — {nota['texto']}")
                 else:
-                    print("Você ainda não respondeu a perguntas sobre esta espécie.")
+                    print("Seu perfil ainda não tem descobertas sobre esta espécie.")
 
 
 def consultar_biomas() -> None:
@@ -293,6 +298,7 @@ def menu_principal() -> None:
         print("4 - Ver pontos acumulados")
         print("5 - Revisar meus erros")
         print("6 - Duelo local para dois jogadores")
+        print("7 - Expedição no Cerrado e diário de campo")
         print("0 - Sair")
         opcao = input("\nEscolha uma opcao: ").strip()
 
@@ -309,6 +315,10 @@ def menu_principal() -> None:
                 revisar_erros()
             elif opcao == "6":
                 disputar()
+            elif opcao == "7":
+                jogador = _obter_jogador()
+                if jogador:
+                    expedicao_cerrado(jogador)
             elif opcao == "0":
                 print("\nObrigado por jogar ZooQuiz!")
                 break

@@ -74,3 +74,27 @@ CREATE TABLE tentativa (
     CONSTRAINT fk_tentativa_alternativa FOREIGN KEY (id_pergunta, id_alternativa_escolhida)
         REFERENCES alternativa(id_pergunta, id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Cada encontro pertence ao cenário escolhido para a missão.
+CREATE TABLE encontro_campo (
+    codigo VARCHAR(50) PRIMARY KEY,
+    id_bioma INT NOT NULL,
+    id_animal INT NOT NULL,
+    ordem SMALLINT UNSIGNED NOT NULL,
+    titulo VARCHAR(100) NOT NULL,
+    UNIQUE (id_bioma, ordem),
+    FOREIGN KEY (id_bioma) REFERENCES bioma(id) ON DELETE RESTRICT,
+    FOREIGN KEY (id_animal) REFERENCES animal(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Uma observação entra uma única vez no diário de cada jogador.
+CREATE TABLE nota_campo (
+    id_usuario INT NOT NULL,
+    encontro VARCHAR(50) NOT NULL,
+    chave VARCHAR(50) NOT NULL,
+    texto VARCHAR(500) NOT NULL,
+    anotado_em TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (id_usuario, encontro, chave),
+    FOREIGN KEY (id_usuario) REFERENCES usuario(id) ON DELETE CASCADE,
+    FOREIGN KEY (encontro) REFERENCES encontro_campo(codigo) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

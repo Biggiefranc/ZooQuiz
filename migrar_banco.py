@@ -1,6 +1,7 @@
 """Migra um ZooQuiz antigo em uma cópia antes de trocar as tabelas em uso."""
 
 import argparse
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -18,6 +19,20 @@ TABELAS_ANTIGAS = {
     "Respostas_Usuarios": "id, id_usuario, id_perguntas, pontuacao_total",
 }
 TABELAS_NOVAS = ("bioma", "animal", "animal_bioma", "usuario", "pergunta", "alternativa", "tentativa")
+
+
+TABELAS_DE_CAMPO = ("encontro_campo", "nota_campo")
+
+
+def criar_tabelas_de_campo(cursor, existentes):
+    """Usa as definições do schema também nas instalações que já têm jogadores."""
+    schema = (PROJETO / "schema.sql").read_text(encoding="utf-8")
+    for nome in TABELAS_DE_CAMPO:
+        if nome not in existentes:
+            ddl = re.search(rf"^CREATE TABLE {nome} \(.*?;", schema, re.MULTILINE | re.DOTALL)
+            if ddl is None:
+                raise RuntimeError(f"Definição de {nome} ausente em schema.sql.")
+            cursor.execute(ddl.group())
 
 
 def identificador(nome):
@@ -123,7 +138,7 @@ def conferir_historico(cursor, dados, vinculos):
 
 def trocar_tabelas(cursor, banco, copia, anterior, dados):
     antigas = [(tabela(banco, nome), tabela(anterior, nome)) for nome in TABELAS_ANTIGAS]
-    novas = [(tabela(copia, nome), tabela(banco, nome)) for nome in TABELAS_NOVAS]
+    novas = [(tabela(copia, nome), tabela(banco, nome)) for nome in TABELAS_NOVAS + TABELAS_DE_CAMPO]
     trocas = antigas + novas
     locks = ", ".join(f"{origem} WRITE" for origem, _ in trocas)
     cursor.execute(f"LOCK TABLES {locks}")
@@ -145,17 +160,18 @@ def migrar(aplicar, corrigir):
         cursor.execute("SET SESSION lock_wait_timeout = 15")
         cursor.execute("SHOW TABLES")
         tabelas = {linha[0] for linha in cursor.fetchall()}
-        if tabelas == set(TABELAS_NOVAS):
+        if tabelas - set(TABELAS_DE_CAMPO) == set(TABELAS_NOVAS):
             cursor.execute("SHOW COLUMNS FROM pergunta LIKE 'explicacao'")
             falta_coluna = cursor.fetchone() is None
             if aplicar:
                 if falta_coluna:
                     cursor.execute("ALTER TABLE pergunta ADD COLUMN explicacao TEXT AFTER enunciado")
+                criar_tabelas_de_campo(cursor, tabelas)
                 for carga in ("primeiroCadastro.sql", "cadastrosBanco.sql"):
                     executar_arquivo(cursor, carga)
                 print(f"Conteúdo atualizado em {banco}.")
-            elif falta_coluna:
-                print("Use --aplicar para adicionar a explicação e atualizar as perguntas.")
+            elif falta_coluna or not set(TABELAS_DE_CAMPO) <= tabelas:
+                print("Use --aplicar para completar a estrutura e carregar o conteúdo do jogo.")
             else:
                 print(f"{banco} já tem a coluna de explicação. Use --aplicar para sincronizar as cargas.")
             return

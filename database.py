@@ -458,3 +458,34 @@ def obter_ranking(limite: int = 10) -> list[dict]:
 
 def limpar_historico_usuario(id_usuario: int) -> bool:
     return _id_valido(id_usuario) and _gravar("DELETE FROM tentativa WHERE id_usuario = %s", (id_usuario,))
+
+
+# A missão tem encontros próprios. As perguntas sorteadas do quiz não definem o roteiro.
+def listar_encontros_campo(bioma: str) -> list[dict]:
+    return _listar("""
+        SELECT e.codigo, e.titulo FROM encontro_campo e
+        JOIN bioma b ON b.id = e.id_bioma JOIN animal a ON a.id = e.id_animal
+        WHERE b.nome = %s AND b.arquivado_em IS NULL AND a.arquivado_em IS NULL
+        ORDER BY e.ordem
+    """, (bioma,))
+
+
+def anotar_campo(id_usuario: int, encontro: str, chave: str, texto: str) -> None:
+    with abrir_cursor(escrita=True) as cursor:
+        cursor.execute("""
+            INSERT INTO nota_campo (id_usuario, encontro, chave, texto) VALUES (%s, %s, %s, %s)
+            ON DUPLICATE KEY UPDATE chave = nota_campo.chave
+        """, (id_usuario, encontro, chave, texto))
+
+
+def ler_diario_campo(id_usuario: int, id_animal: int | None = None) -> list[dict]:
+    sql = """
+        SELECT b.nome AS bioma, e.titulo, n.texto FROM nota_campo n
+        JOIN encontro_campo e ON e.codigo = n.encontro JOIN bioma b ON b.id = e.id_bioma
+        WHERE n.id_usuario = %s
+    """
+    params = (id_usuario,)
+    if id_animal is not None:
+        sql += " AND e.id_animal = %s"
+        params += (id_animal,)
+    return _listar(sql + " ORDER BY n.anotado_em, n.encontro, n.chave", params)
