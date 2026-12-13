@@ -57,7 +57,11 @@ mysql -h localhost -u zooquiz -p zooquiz < cadastrosBanco.sql
 
 `schema.sql` cria só a estrutura. As duas cargas cadastram 12 animais e 43 perguntas no total.
 Elas encontram os biomas pelo nome, os animais pelo nome científico e as perguntas pelo código
-da carga. É possível executá-las novamente e preservar perguntas já cadastradas.
+da carga. Para atualizar uma instalação existente, execute `python migrar_banco.py --aplicar`.
+Em bancos que já têm a tabela `tentativa`, esse comando acrescenta a coluna `explicacao` quando
+necessário, cria as tabelas de campo e sincroniza as duas cargas. O sufixo `@2` identifica a segunda edição da pergunta. A publicação
+arquiva a edição anterior com suas alternativas e tentativas. Cada jogador pontua uma única
+vez por pergunta, mesmo quando há mais de uma edição. Reexecutar a carga preserva o histórico.
 
 ### Banco existente
 
@@ -69,10 +73,11 @@ python migrar_banco.py
 python migrar_banco.py --aplicar
 ```
 
-O primeiro comando prepara e valida uma cópia. O segundo prepara uma nova cópia, verifica se o
+Para o esquema legado, o primeiro comando prepara e valida uma cópia. O segundo prepara uma nova cópia, verifica se o
 legado permaneceu igual durante a preparação e troca as tabelas no banco indicado por `DB_NAME`.
 As tabelas anteriores ficam em um banco separado, com o nome mostrado na saída.
 
+Para um banco com as tabelas antigas, a migração também confere o histórico original.
 Quando o banco tiver os vínculos incorretos da carga antiga com IDs fixos, use
 `--corrigir-vinculos-carga` para aplicar os biomas oficiais da carga às espécies conhecidas.
 Os usuários, as perguntas e os pontos históricos são preservados. A data e a alternativa marcada
@@ -104,6 +109,7 @@ criar_pergunta(
     pontuacao=10,
     alternativas=("Frutos de palmeiras", "Peixes", "Raízes aquáticas", "Insetos"),
     dificuldade="Facil",
+    explicacao="As ariranhas caçam nos rios e a maior parte de sua dieta vem da pesca.",
 )
 ```
 
@@ -119,13 +125,24 @@ python main.py
 
 Defina `DB_DEBUG=1` no `.env` para ver os prints de conexão e de erros do banco durante a depuração.
 
+Na abertura, as letras coloridas de ZooQuiz aparecem uma a uma. Depois da última letra, o menu exibe o letreiro ASCII clássico em sua cor padrão. Na expedição, a câmera e o corredor de vegetação também têm movimento. Para jogar com as gravuras paradas, defina `ZOOQUIZ_ANIMACOES=0` no ambiente ou no `.env`. A variável `NO_COLOR` desativa as cores. Com entrada ou saída redirecionada, o jogo exibe o quadro final diretamente.
+
 ## Menu
 
-1. Iniciar partida: identifica/cadastra o jogador, apresenta perguntas ainda nao respondidas por ele e registra cada resposta.
-2. Consultar animais: lista os animais e seus biomas associados.
-3. Consultar biomas: lista os biomas cadastrados.
-4. Ver ranking: soma os pontos registrados em `tentativa`.
-0. Sair.
+1. Iniciar partida. Até dez perguntas inéditas por perfil, distribuídas por espécie e dificuldade. Após responder, o jogador vê a explicação e os biomas. O resumo oferece treino dos erros da rodada.
+2. Consultar animais. Escolha uma ficha e digite D para consultar as descobertas feitas por um perfil.
+3. Consultar biomas. Escolha um bioma para explorar suas espécies e abrir as fichas.
+4. Ver pontos acumulados. O ranking soma as primeiras tentativas confirmadas no modo clássico.
+5. Revisar meus erros. Refaça as perguntas cuja escolha original foi registrada como incorreta. A revisão usa a edição ativa e não altera o placar. Respostas legadas sem escolha conhecida ficam fora dessa lista.
+6. Duelo local. Dois jogadores respondem às mesmas cinco perguntas (ou às disponíveis). As letras ficam ocultas num terminal interativo. Cada questão vale depois que ambos respondem e o placar do duelo é independente do ranking geral.
+
+7. Expedição no Cerrado e diário de campo. Entre com seu perfil para percorrer a trilha ou reler as descobertas.
+
+Na trilha, consulte até duas evidências para identificar o visitante, compare registros de transporte de sementes e desenhe uma passagem entre duas matas. O guia permite rever uma hipótese ou reposicionar a faixa no mapa. Cada observação entra no diário assim que é registrada. Você pode sair com 0 e refazer a trilha desde o começo para investigar outra pista. As fichas dos animais também mostram suas notas de campo.
+
+Os três encontros têm local, espécie e ordem definidos em `encontro_campo`. O roteiro interativo fica em `expedicao.py`. A tabela `nota_campo` guarda cada descoberta uma vez por perfil e encontro. O ranking continua usando as tentativas do quiz.
+
+Digite 0 para sair.
 
 ## Integracao e persistencia
 
