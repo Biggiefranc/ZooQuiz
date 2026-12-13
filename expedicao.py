@@ -1,7 +1,8 @@
 """Roteiro jogável do Cerrado. As anotações são salvas no momento da descoberta."""
 
+import arte
 from database import anotar_campo, ler_diario_campo, listar_encontros_campo
-from terminal import avancar, opcoes, prompt, secao, tela, texto
+from terminal import animar, avancar, gravura, opcoes, prompt, secao, tela, texto
 
 
 class VoltarDaTrilha(Exception):
@@ -39,10 +40,18 @@ def _primeira_observacao(jogador, encontro, titulo):
                       "A do tamanduá-bandeira destaca o focinho alongado e a busca por formigas e cupins."),
     }
     vistas = []
+    primeiro_disparo = True
     aviso = ""
     while True:
         tela(titulo, "Cerrado / Encontro 1 de 3")
-        texto("Uma câmera registrou um animal atravessando a trilha. A cabeça ficou fora do quadro.")
+        if vistas:
+            desenhos = {"1": arte.SILHUETA, "2": arte.FRUTOS, "3": arte.GUIA}
+            gravura(desenhos[vistas[-1]], reservar_linhas=15)
+        else:
+            animar(arte.CAMERA, arte.quadro_camera, 6, cor="36", movimento=primeiro_disparo)
+            primeiro_disparo = False
+            texto("06h14. O capim se abre. Clique! Quando o animal sai do quadro, a câmera já gravou três imagens. "
+                  "A cabeça ficou de fora. Por onde você começa?")
         if vistas:
             secao("Evidências no diário")
             for n in vistas:
@@ -51,7 +60,7 @@ def _primeira_observacao(jogador, encontro, titulo):
             print()
             texto(aviso)
         restantes = 2 - len(vistas)
-        secao(f"Evidências disponíveis para consulta: {restantes}")
+        secao(("Escolha até duas evidências", "Resta uma consulta", "Hora de cruzar as pistas")[len(vistas)])
         disponiveis = {n: acao for n, acao in acoes.items() if n == "4" or (restantes and n not in vistas)}
         escolha = _escolher(disponiveis)
         if escolha == "4":
@@ -83,7 +92,8 @@ def _primeira_observacao(jogador, encontro, titulo):
             texto("O guia destaca a mordida no fruto. A dieta de formigas e cupins do tamanduá "
                   "não explica bem esta cena. Reveja sua hipótese.")
     fundamento = "pela silhueta na foto" if base == "1" else "pela alimentação na trilha"
-    secao("Registro no diário")
+    secao("Lobo-guará identificado")
+    gravura(arte.ESPECIES["Lobo-guará"], cor="32", reservar_linhas=20)
     if revisada:
         _anotar(jogador, encontro, "revisao-" + pistas[base][0],
                 f"Revi a hipótese do tamanduá {fundamento} e reconheci o lobo-guará.")
@@ -95,10 +105,11 @@ def _sementes(jogador, encontro, base, titulo):
     rever = False
     while True:
         tela(titulo, "Cerrado / Encontro 2 de 3")
+        gravura(arte.SEMENTES, reservar_linhas=19)
         if base == "1":
-            texto("A silhueta permitiu identificar o visitante. Agora a equipe quer saber o que ele leva consigo.")
+            texto("Você guarda a foto das pernas compridas. Mais adiante, a equipe separou duas amostras.")
         else:
-            texto("Você já viu o lobo comer a fruta-do-lobo. Agora acompanhe o destino das sementes.")
+            texto("Do fruto mordido à curva da trilha, você segue o caminho das sementes. Duas fichas esperam na prancheta.")
         secao("Hipótese da equipe")
         texto("O lobo-guará transporta sementes para longe da planta de origem.")
         secao("Observações na trilha")
@@ -119,14 +130,14 @@ def _sementes(jogador, encontro, base, titulo):
 
 
 def _corredor(jogador, encontro, titulo):
-    mapa = "[Mata oeste] ··· clareira ··· [Mata leste]"
+    escolha = ""
     observacao = ""
     while True:
         tela(titulo, "Cerrado / Encontro 3 de 3")
         texto("Duas manchas de mata usadas pela onça-pintada estão separadas por uma clareira. "
               "A equipe pode restaurar uma faixa de vegetação.")
         secao("Prévia da intervenção" if observacao else "Mapa da reserva")
-        texto(mapa)
+        gravura(arte.mapa_reserva(escolha), cor="32", reservar_linhas=15)
         if observacao:
             texto(observacao)
             texto("Você pode reposicionar a faixa antes do plantio.")
@@ -138,20 +149,20 @@ def _corredor(jogador, encontro, titulo):
         })
         if escolha == "3":
             secao("Passagem restaurada")
-            texto("[Mata oeste] === corredor === [Mata leste]")
+            animar(arte.mapa_reserva("3"), lambda i, passo: arte.mapa_reserva("3", passo / 2)[i],
+                   8, intervalo=0.085, cor="32")
             _anotar(jogador, encontro, "corredor",
                     "Tracei um corredor de vegetação entre os fragmentos. O mapa agora oferece "
                     "uma rota contínua de cobertura para as onças.")
             return
         lado = "oeste" if escolha == "1" else "leste"
-        mapa = ("[Mata oeste]++++    ···    [Mata leste]" if escolha == "1"
-                else "[Mata oeste]    ···    ++++[Mata leste]")
         observacao = f"No mapa, ampliar a borda {lado} aumentou a área de cobertura, mas deixou a clareira no caminho."
         anotar_campo(jogador, encontro, "borda-" + lado, observacao)
 
 
 def mostrar_diario(id_usuario):
     tela("Diário de campo", "Expedição / Cerrado")
+    gravura(arte.GUIA)
     notas = ler_diario_campo(id_usuario)
     if not notas:
         texto("Seu diário está em branco. Examine uma pista na trilha para fazer seu primeiro registro.")
@@ -166,10 +177,13 @@ def mostrar_diario(id_usuario):
 
 def expedicao_cerrado(jogador):
     recado = ""
+    concluida = False
     try:
         while True:
             tela("Expedição no Cerrado", f"Base de campo / {jogador['nome']}")
-            texto(recado or "Identifique o visitante da trilha, siga as sementes e desenhe uma passagem para a fauna.")
+            gravura(arte.NOITE if concluida else arte.ACAMPAMENTO, cor="32")
+            texto(recado or "O rádio chia dentro da barraca. Há uma foto para buscar, sementes para seguir "
+                  "e uma clareira para atravessar. Seu caderno vai na mochila.")
             acao = _escolher({"1": "Percorrer a trilha desde o início", "2": "Ler meu diário de campo"})
             if acao == "2":
                 mostrar_diario(jogador["id"])
@@ -190,6 +204,8 @@ def expedicao_cerrado(jogador):
                 else:
                     _corredor(jogador["id"], codigo, encontro["titulo"])
                 avancar("Próximo encontro" if numero < len(roteiro) else "Voltar à base")
-            recado = "Expedição concluída! Seu diário reúne a identificação, a dispersão e a passagem entre as matas."
+            concluida = True
+            recado = ("Expedição concluída! A luz da barraca acende. Você abre o caderno e encontra uma espécie "
+                      "identificada, sementes em trânsito e uma passagem desenhada.")
     except VoltarDaTrilha:
         return

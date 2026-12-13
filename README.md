@@ -125,6 +125,8 @@ python main.py
 
 Defina `DB_DEBUG=1` no `.env` para ver os prints de conexão e de erros do banco durante a depuração.
 
+Na abertura, as letras coloridas de ZooQuiz aparecem uma a uma. Depois da última letra, o menu exibe o letreiro ASCII clássico em sua cor padrão. Na expedição, a câmera e o corredor de vegetação também têm movimento. Para jogar com as gravuras paradas, defina `ZOOQUIZ_ANIMACOES=0` no ambiente ou no `.env`. A variável `NO_COLOR` desativa as cores. Com entrada ou saída redirecionada, o jogo exibe o quadro final diretamente.
+
 ## Menu
 
 1. Iniciar partida. Até dez perguntas inéditas por perfil, distribuídas por espécie e dificuldade. Após responder, o jogador vê a explicação e os biomas. O resumo oferece treino dos erros da rodada.
