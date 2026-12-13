@@ -23,47 +23,42 @@ from database import (
 from expedicao import expedicao_cerrado
 from perguntas import gerar_alternativas
 from respostas import validar_resposta
+from terminal import avancar, grupos_menu, opcoes, prompt, secao, tela, texto
 
 PERGUNTAS_POR_PARTIDA = 10
 
 
 def _pausar() -> None:
-    input("\nPressione ENTER para voltar ao menu...")
-
-
-def _titulo(texto: str) -> None:
-    print("\n" + "=" * 54)
-    print(texto.center(54))
-    print("=" * 54)
+    input(prompt("Enter · Voltar ao menu"))
 
 
 def _obter_jogador(cadastrar=True) -> dict | None:
     while True:
-        nome = input("Nome do jogador (ou 0 para voltar): ").strip()
+        nome = input(prompt("Nome do jogador · 0 para voltar")).strip()
         if nome == "0":
             return None
         if not nome:
-            print("O nome nao pode ficar vazio.")
+            texto("Digite um nome para continuar.")
             continue
 
         jogador = cadastrar_ou_buscar_usuario(nome) if cadastrar else buscar_usuario(nome)
         if jogador:
-            print(f"\nBem-vindo(a), {jogador['nome']}!")
             return jogador
-        print("Perfil não encontrado ou nome inválido.")
+        texto("Perfil não encontrado ou nome inválido.")
 
 
 def _buscar_perguntas_disponiveis(id_usuario: int) -> list[dict]:
     return listar_perguntas_disponiveis(id_usuario, PERGUNTAS_POR_PARTIDA)
 
 
-def _mostrar_pergunta(pergunta, numero, total):
+def _mostrar_pergunta(pergunta, numero, total, modo):
     alternativas = gerar_alternativas(pergunta)
-    _titulo(f"PERGUNTA {numero}/{total}")
-    print(f"Dificuldade: {pergunta['dificuldade']}")
-    print(f"\n{pergunta['enunciado']}\n")
-    for letra, opcao in alternativas.items():
-        print(f"  {letra}) {opcao['texto']}")
+    niveis = {"Facil": "Fácil", "Medio": "Médio", "Dificil": "Difícil"}
+    nivel = niveis.get(pergunta["dificuldade"], pergunta["dificuldade"])
+    tela(f"Pergunta {numero} de {total}  ·  {nivel}", modo)
+    texto(pergunta["enunciado"], destaque=True)
+    print()
+    opcoes({letra: opcao["texto"] for letra, opcao in alternativas.items()})
     return alternativas
 
 
@@ -71,7 +66,7 @@ def _ler_escolha(alternativas, mensagem="Sua resposta", oculta=False):
     while True:
         try:
             ler = getpass if oculta and sys.stdin.isatty() else input
-            entrada = ler(f"\n{mensagem} (0 para sair): ").strip()
+            entrada = ler(prompt(f"{mensagem} · 0 para sair")).strip()
         except (EOFError, KeyboardInterrupt):
             print()
             return None
@@ -80,16 +75,16 @@ def _ler_escolha(alternativas, mensagem="Sua resposta", oculta=False):
         letra = validar_resposta(entrada, alternativas)
         if letra:
             return alternativas[letra]["id"]
-        print(f"Opção inválida. Digite {', '.join(alternativas)} ou 0.")
+        texto(f"Opção inválida. Digite {', '.join(alternativas)} ou 0.")
 
 
 def _revelar(pergunta, alternativas, id_correta, texto_correto):
     letra = next((k for k, op in alternativas.items() if op["id"] == id_correta), None)
     gabarito = f"{letra}) {texto_correto}" if letra else texto_correto
-    print(f"Resposta certa: {gabarito}")
+    texto(f"Resposta certa: {gabarito}")
     if pergunta.get("explicacao"):
-        print(pergunta["explicacao"])
-    print(f"Animal: {pergunta['animal']} | Biomas: {pergunta['bioma']}")
+        texto(pergunta["explicacao"])
+    texto(f"{pergunta['animal']} · {pergunta['bioma']}")
 
 
 def _gabarito(pergunta):
@@ -99,13 +94,11 @@ def _gabarito(pergunta):
 
 def _treinar(perguntas):
     if not perguntas:
-        print("Nenhum erro com alternativa conhecida para revisar.")
+        texto("Nenhum erro com alternativa conhecida para revisar.")
         return
-    _titulo("REVISÃO DOS ERROS")
-    print("Treine à vontade. A revisão não soma pontos ao ranking.")
     acertos = respondidas = 0
     for numero, pergunta in enumerate(perguntas, 1):
-        alternativas = _mostrar_pergunta(pergunta, numero, len(perguntas))
+        alternativas = _mostrar_pergunta(pergunta, numero, len(perguntas), "Revisão · Treino sem pontos")
         escolha = _ler_escolha(alternativas)
         if escolha is None:
             break
@@ -113,13 +106,15 @@ def _treinar(perguntas):
         acertou = escolha == correta["id"]
         respondidas += 1
         acertos += acertou
-        print("Acertou na revisão!" if acertou else "Vamos rever essa ideia.")
+        secao("Acertou na revisão!" if acertou else "Vamos rever essa ideia.")
         _revelar(pergunta, alternativas, correta["id"], correta["texto"])
-    print(f"Acertos na revisão: {acertos} de {respondidas}.")
+        if numero < len(perguntas):
+            avancar("Próxima pergunta")
+    secao(f"Acertos na revisão: {acertos} de {respondidas}")
 
 
 def _oferecer_revisao(perguntas):
-    if perguntas and input("Digite R para revisar seus erros ou ENTER para voltar: ").strip().upper() == "R":
+    if perguntas and input(prompt("R · Revisar erros    Enter · Voltar")).strip().upper() == "R":
         _treinar(perguntas)
         _pausar()
     elif not perguntas:
@@ -127,35 +122,35 @@ def _oferecer_revisao(perguntas):
 
 
 def jogar() -> None:
-    _titulo("NOVA PARTIDA - ZOOQUIZ")
+    tela("Quiz clássico")
     jogador = _obter_jogador()
     if jogador is None:
         return
 
     perguntas = _buscar_perguntas_disponiveis(jogador["id"])
     if not perguntas:
-        print("Não há perguntas novas disponíveis para este perfil.")
+        texto("Não há perguntas novas disponíveis para este perfil.")
         _oferecer_revisao(listar_erros_usuario(jogador["id"]))
         return
 
     pontos_partida = acertos = respondidas = 0
     erros = []
     total = len(perguntas)
-    print(f"\nA partida terá {total} pergunta(s).")
     for numero, pergunta in enumerate(perguntas, 1):
-        alternativas = _mostrar_pergunta(pergunta, numero, total)
+        alternativas = _mostrar_pergunta(pergunta, numero, total, f"Quiz clássico · {jogador['nome']}")
         escolha = _ler_escolha(alternativas)
         if escolha is None:
-            print("Partida encerrada pelo jogador.")
             break
 
         try:
             tentativa = registrar_resposta_usuario(jogador["id"], pergunta["id"], escolha)
         except mysql.connector.Error as erro:
-            print(f"Não foi possível confirmar a gravação da resposta: {erro}")
+            texto(f"Não foi possível confirmar a gravação da resposta: {erro}")
+            avancar("Ver resultado")
             break
         if tentativa is None:
-            print("Pergunta indisponível ou já respondida. A resposta não foi registrada.")
+            texto("Pergunta indisponível ou já respondida. A resposta não foi registrada.")
+            avancar("Continuar")
             continue
 
         respondidas += 1
@@ -163,24 +158,24 @@ def jogar() -> None:
         pontos_partida += pontos
         if tentativa["acertou"]:
             acertos += 1
-            print(f"Resposta correta! +{pontos} ponto(s).")
+            secao(f"Resposta correta!  +{pontos} pontos")
         else:
             erros.append(pergunta)
-            print("Resposta incorreta.")
+            secao("Resposta incorreta")
         _revelar(pergunta, alternativas, tentativa["id_correta"], tentativa["texto_correto"])
-        print(f"Pontuação nesta partida: {pontos_partida}")
+        texto(f"Placar da rodada: {pontos_partida} pontos")
+        avancar("Próxima pergunta" if numero < total else "Ver resultado")
 
-    _titulo("RESULTADO DA PARTIDA")
-    print(f"Jogador: {jogador['nome']}")
-    print(f"Perguntas respondidas: {respondidas} de {total}")
+    tela("Resultado da rodada", f"Quiz clássico · {jogador['nome']}")
+    texto(f"{pontos_partida} pontos", destaque=True)
+    texto(f"Perguntas respondidas: {respondidas} de {total}")
     if respondidas:
-        print(f"Acertos: {acertos} de {respondidas}")
-        print("As respostas registradas foram salvas.")
-    print(f"Pontos conquistados nesta partida: {pontos_partida}")
+        texto(f"Acertos: {acertos} de {respondidas}")
     _oferecer_revisao(erros)
 
 
 def revisar_erros():
+    tela("Revisar meus erros")
     jogador = _obter_jogador(cadastrar=False)
     if jogador:
         _treinar(listar_erros_usuario(jogador["id"]))
@@ -188,24 +183,24 @@ def revisar_erros():
 
 
 def disputar():
-    _titulo("DUELO LOCAL")
-    print("Dois jogadores, as mesmas perguntas. As letras digitadas ficam ocultas no terminal.")
-    print("O placar vale só para este duelo.")
+    tela("Duelo local")
+    texto("Os dois respondem à mesma pergunta. As letras ficam ocultas até a revelação.")
+    texto("O placar vale só para este duelo.")
     nomes = []
     for numero in (1, 2):
-        nome = input(f"Nome do jogador {numero} (0 para voltar): ").strip()
+        nome = input(prompt(f"Jogador {numero} · Nome ou 0 para voltar")).strip()
         if nome == "0":
             return
         nomes.append(nome or f"Jogador {numero}")
     perguntas = listar_perguntas_disponiveis(limite=5)
     if not perguntas:
-        print("Nenhuma pergunta disponível.")
+        texto("Nenhuma pergunta disponível.")
         _pausar()
         return
     placar = [0, 0]
     disputadas = 0
     for numero, pergunta in enumerate(perguntas, 1):
-        alternativas = _mostrar_pergunta(pergunta, numero, len(perguntas))
+        alternativas = _mostrar_pergunta(pergunta, numero, len(perguntas), "ZooQuiz / Duelo local")
         escolhas = []
         for nome in nomes:
             escolha = _ler_escolha(alternativas, f"{nome}, digite sua letra", oculta=True)
@@ -215,92 +210,118 @@ def disputar():
         if len(escolhas) < 2:
             break
         disputadas += 1
+        secao("Resultado do confronto")
         correta = _gabarito(pergunta)
         _revelar(pergunta, alternativas, correta["id"], correta["texto"])
         for i, escolha in enumerate(escolhas):
             ganhou = pergunta["pontuacao"] if escolha == correta["id"] else 0
             placar[i] += ganhou
-            print(f"{nomes[i]}: +{ganhou} | Total: {placar[i]}")
+            texto(f"{nomes[i]}   +{ganhou}   ·   {placar[i]} pontos no duelo")
+        if numero < len(perguntas):
+            avancar("Próximo confronto")
     if disputadas:
-        print("Empate!" if placar[0] == placar[1] else f"Vitória de {nomes[placar.index(max(placar))]}!")
+        secao("Empate!" if placar[0] == placar[1] else f"Vitória de {nomes[placar.index(max(placar))]}!")
     else:
-        print("Duelo encerrado antes da primeira questão completa.")
+        texto("Duelo encerrado antes da primeira questão completa.")
     _pausar()
 
 
 def _selecionar(itens, mensagem):
-    for numero, item in enumerate(itens, 1):
-        print(f"{numero} - {item['nome']}")
+    escolhas = {str(n): item for n, item in enumerate(itens, 1)}
+    opcoes({n: item["nome"] for n, item in escolhas.items()})
     while True:
-        opcao = input(f"{mensagem} (0 para voltar): ").strip()
+        opcao = input(prompt(f"{mensagem} · 0 para voltar")).strip()
         if opcao == "0":
             return None
-        if opcao in {str(i) for i in range(1, len(itens) + 1)}:
-            return itens[int(opcao) - 1]
-        print("Escolha um dos números da lista.")
+        if opcao in escolhas:
+            return escolhas[opcao]
+        texto("Escolha um dos números da lista.")
 
 
-def consultar_animais(id_bioma=None) -> None:
-    _titulo("CATÁLOGO DE ANIMAIS")
+def consultar_animais(id_bioma=None, bioma=None) -> None:
     animais = listar_animais(id_bioma)
-    if not animais:
-        print("Nenhum animal cadastrado nesta seleção.")
-        _pausar()
-        return
-    while animal := _selecionar(animais, "Escolha uma espécie"):
-        print(f"\n{animal['nome']} ({animal.get('nome_cientifico') or 'Nome científico desconhecido'})")
-        print(animal.get("descricao") or "Sem descrição.")
-        print(f"Biomas: {animal['nome_bioma']}")
-        if input("Digite D para ver suas descobertas ou ENTER para voltar: ").strip().upper() == "D":
-            jogador = _obter_jogador(cadastrar=False)
-            if jogador:
-                notas = listar_descobertas(jogador["id"], animal["id"])
-                campo = ler_diario_campo(jogador["id"], animal["id"])
-                if notas or campo:
-                    print(f"Descobertas de {jogador['nome']}:")
-                    for nota in notas:
-                        print(f"  • {nota['descoberta']}")
-                    for nota in campo:
-                        print(f"  • Campo · {nota['titulo']} — {nota['texto']}")
-                else:
-                    print("Seu perfil ainda não tem descobertas sobre esta espécie.")
+    caminho = "Catálogo / Biomas" if bioma else "ZooQuiz / Catálogo"
+    titulo = bioma["nome"] if bioma else "Animais"
+    while True:
+        tela(titulo, caminho)
+        if bioma:
+            texto(bioma.get("descricao") or "Sem descrição.")
+            secao("Espécies neste bioma")
+        if not animais:
+            texto("Nenhum animal cadastrado nesta seleção.")
+            avancar("Voltar")
+            return
+        animal = _selecionar(animais, "Escolha uma espécie")
+        if not animal:
+            return
+
+        tela(animal["nome"], f"Catálogo / {titulo}")
+        texto(animal.get("nome_cientifico") or "Nome científico desconhecido")
+        secao("Habitat")
+        texto(animal["nome_bioma"])
+        secao("Sobre a espécie")
+        texto(animal.get("descricao") or "Sem descrição.")
+        acao = input(prompt("D · Minhas descobertas    Enter · Voltar")).strip().upper()
+        if acao != "D":
+            continue
+        tela("Minhas descobertas", f"Catálogo / {animal['nome']}")
+        jogador = _obter_jogador(cadastrar=False)
+        if jogador:
+            notas = listar_descobertas(jogador["id"], animal["id"])
+            campo = ler_diario_campo(jogador["id"], animal["id"])
+            tela(animal["nome"], f"Descobertas / {jogador['nome']}")
+            if notas:
+                secao("No quiz")
+                for nota in notas:
+                    texto(nota["descoberta"], prefixo="• ")
+            if campo:
+                secao("Em campo")
+                for nota in campo:
+                    texto(nota["texto"], prefixo="• ")
+            if not (notas or campo):
+                texto("Seu perfil ainda não tem descobertas sobre esta espécie.")
+            avancar("Voltar ao catálogo")
 
 
 def consultar_biomas() -> None:
-    _titulo("BIOMAS")
     biomas = listar_biomas()
-    if not biomas:
-        print("Nenhum bioma cadastrado.")
-        _pausar()
-        return
-    while bioma := _selecionar(biomas, "Escolha um bioma"):
-        print(f"\n{bioma['nome']} — {bioma.get('descricao') or 'Sem descrição.'}")
-        consultar_animais(bioma["id"])
+    while True:
+        tela("Biomas", "ZooQuiz / Catálogo")
+        if not biomas:
+            texto("Nenhum bioma cadastrado.")
+            _pausar()
+            return
+        bioma = _selecionar(biomas, "Escolha um bioma")
+        if not bioma:
+            return
+        consultar_animais(bioma["id"], bioma)
 
 
 def mostrar_ranking() -> None:
-    _titulo("RANKING — PONTOS ACUMULADOS")
+    tela("Pontos acumulados", "ZooQuiz / Ranking")
     ranking = obter_ranking(10)
     if not ranking:
-        print("Ainda nao ha jogadores cadastrados.")
-    else:
-        for posicao, jogador in enumerate(ranking, start=1):
-            print(f"{posicao:>2}º - {jogador['nome']}: {jogador['pontos']} ponto(s)")
+        texto("Ainda não há jogadores cadastrados.")
+    for posicao, jogador in enumerate(ranking, start=1):
+        texto(f"{jogador['nome']}  ·  {jogador['pontos']} pontos", prefixo=f"{posicao:>2}º  ")
     _pausar()
 
 
 def menu_principal() -> None:
     while True:
-        _titulo("ZOOQUIZ - CONHECENDO OS ANIMAIS")
-        print("1 - Iniciar partida")
-        print("2 - Consultar animais")
-        print("3 - Consultar biomas")
-        print("4 - Ver pontos acumulados")
-        print("5 - Revisar meus erros")
-        print("6 - Duelo local para dois jogadores")
-        print("7 - Expedição no Cerrado e diário de campo")
-        print("0 - Sair")
-        opcao = input("\nEscolha uma opcao: ").strip()
+        tela("ZooQuiz", "Menu principal")
+        grupos_menu((
+            ("Jogar", {"1": "Quiz clássico", "6": "Duelo local a dois", "7": "Expedição no Cerrado"}),
+            ("Consultar", {"2": "Animais", "3": "Biomas"}),
+            ("Meu progresso", {"4": "Pontos acumulados", "5": "Revisar meus erros"}),
+        ))
+        print()
+        opcoes({"0": "Sair"})
+        while True:
+            opcao = input(prompt("Escolha uma opção")).strip()
+            if opcao in {"0", "1", "2", "3", "4", "5", "6", "7"}:
+                break
+            texto("Escolha um dos números do menu.")
 
         try:
             if opcao == "1":
@@ -316,17 +337,16 @@ def menu_principal() -> None:
             elif opcao == "6":
                 disputar()
             elif opcao == "7":
+                tela("Expedição no Cerrado")
                 jogador = _obter_jogador()
                 if jogador:
                     expedicao_cerrado(jogador)
             elif opcao == "0":
                 print("\nObrigado por jogar ZooQuiz!")
                 break
-            else:
-                print("Opcao invalida. Tente novamente.")
         except mysql.connector.Error as erro:
             print(f"\nErro ao acessar o MySQL: {erro}")
-            print("Confira o servico MySQL e as credenciais do arquivo .env.")
+            print("Confira o serviço MySQL e as credenciais do arquivo .env.")
             _pausar()
         except (KeyError, TypeError) as erro:
             print(f"\nOs dados retornados pelo banco nao estao no formato esperado: {erro}")
@@ -340,7 +360,7 @@ def main() -> None:
             cursor.execute("SELECT 1")
             cursor.fetchone()
     except mysql.connector.Error as erro:
-        print("Nao foi possivel conectar ao MySQL.")
+        print("Não foi possivel conectar ao MySQL.")
         print(f"Detalhes: {erro}")
         print("Verifique o MySQL em execucao e as variaveis do arquivo .env.")
         return
