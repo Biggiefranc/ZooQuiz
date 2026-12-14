@@ -131,17 +131,48 @@ JOIN pergunta nova ON nova.codigo_carga = c.codigo
 SET anterior.arquivado_em = CURRENT_TIMESTAMP
 WHERE anterior.arquivado_em IS NULL AND nova.id_alternativa_correta IS NOT NULL;
 
--- Roteiro editorial do Cerrado. A ocorrência da espécie em outros biomas
--- não inclui o encontro em outra missão.
+-- Paradas do modo expedições. Os códigos correspondem aos roteiros do Python.
 INSERT INTO encontro_campo (codigo, id_bioma, id_animal, ordem, titulo)
 SELECT e.codigo, b.id, a.id, e.ordem, e.titulo
 FROM (
     SELECT 'cerrado-camera' AS codigo, 'Chrysocyon brachyurus' AS especie, 1 AS ordem,
-           'Primeira observação' AS titulo
-    UNION ALL SELECT 'cerrado-sementes', 'Chrysocyon brachyurus', 2, 'O destino das sementes'
-    UNION ALL SELECT 'cerrado-corredor', 'Panthera onca', 3, 'Duas matas e uma passagem'
+           'Primeira observação' AS titulo, 'Cerrado' AS bioma
+    UNION ALL SELECT 'cerrado-sementes', 'Chrysocyon brachyurus', 2, 'O destino das sementes', 'Cerrado'
+    UNION ALL SELECT 'cerrado-corredor', 'Panthera onca', 3, 'Duas matas e uma passagem', 'Cerrado'
+    UNION ALL SELECT 'cerrado-visita', 'Chrysocyon brachyurus', 4, 'As câmeras da trilha', 'Cerrado'
+    UNION ALL SELECT 'cerrado-retorno', 'Panthera onca', 5, 'O mapa fica na base', 'Cerrado'
+    UNION ALL SELECT 'tamandua-bandeira', 'Myrmecophaga tridactyla', 6, 'A cauda acima do capim', 'Cerrado'
+    UNION ALL SELECT 'tamandua-ninhos', 'Myrmecophaga tridactyla', 7, 'Dois montes de terra', 'Cerrado'
+    UNION ALL SELECT 'tamandua-ritmo', 'Myrmecophaga tridactyla', 8, 'Uma refeição em movimento', 'Cerrado'
+    UNION ALL SELECT 'tamandua-mapa', 'Myrmecophaga tridactyla', 9, 'O lado em branco do mapa', 'Cerrado'
+    UNION ALL SELECT 'tamandua-relatorio', 'Myrmecophaga tridactyla', 10, 'Um campo sem foto', 'Cerrado'
+    UNION ALL SELECT 'varzea-marca', 'Inia geoffrensis', 1, 'A marca no tronco', 'Amazônia'
+    UNION ALL SELECT 'varzea-respiro', 'Inia geoffrensis', 2, 'Um sopro na curva', 'Amazônia'
+    UNION ALL SELECT 'varzea-atalho', 'Inia geoffrensis', 3, 'Caminho entre árvores', 'Amazônia'
+    UNION ALL SELECT 'varzea-peixes', 'Inia geoffrensis', 4, 'Peixes na entrada do canal', 'Amazônia'
+    UNION ALL SELECT 'varzea-estacoes', 'Inia geoffrensis', 5, 'Dois mapas do mesmo rio', 'Amazônia'
+    UNION ALL SELECT 'araripe-caminho', 'Antilophia bokermanni', 1, 'Uma faixa verde na encosta', 'Caatinga'
+    UNION ALL SELECT 'araripe-topete', 'Antilophia bokermanni', 2, 'O vermelho entre as folhas', 'Caatinga'
+    UNION ALL SELECT 'araripe-agua', 'Antilophia bokermanni', 3, 'Por onde a água passa', 'Caatinga'
+    UNION ALL SELECT 'caatinga-escudo', 'Tolypeutes tricinctus', 4, 'Um escudo junto ao chão', 'Caatinga'
+    UNION ALL SELECT 'caatinga-mapas', 'Tolypeutes tricinctus', 5, 'Duas paisagens no mapa', 'Caatinga'
+    UNION ALL SELECT 'copas-chamado', 'Leontopithecus rosalia', 1, 'Um vulto dourado', 'Mata Atlântica'
+    UNION ALL SELECT 'copas-oco', 'Leontopithecus rosalia', 2, 'A árvore da borda', 'Mata Atlântica'
+    UNION ALL SELECT 'copas-frutos', 'Brachyteles hypoxanthus', 3, 'Entre ramos e frutos', 'Mata Atlântica'
+    UNION ALL SELECT 'copas-vazio', 'Leontopithecus rosalia', 4, 'Onde as copas se separam', 'Mata Atlântica'
+    UNION ALL SELECT 'copas-retorno', 'Leontopithecus rosalia', 5, 'Um caminho no papel', 'Mata Atlântica'
+    UNION ALL SELECT 'pantanal-regua', 'Jabiru mycteria', 1, 'A régua e a árvore', 'Pantanal'
+    UNION ALL SELECT 'pantanal-bico', 'Jabiru mycteria', 2, 'O bico na água', 'Pantanal'
+    UNION ALL SELECT 'pantanal-vozes', 'Pteronura brasiliensis', 3, 'Vozes da curva', 'Pantanal'
+    UNION ALL SELECT 'pantanal-rotas', 'Pteronura brasiliensis', 4, 'Bancos rasos e canais', 'Pantanal'
+    UNION ALL SELECT 'pantanal-volta', 'Jabiru mycteria', 5, 'O porto outra vez', 'Pantanal'
+    UNION ALL SELECT 'pampa-alarme', 'Vanellus chilensis', 1, 'O aviso no campo', 'Pampa'
+    UNION ALL SELECT 'pampa-desvio', 'Vanellus chilensis', 2, 'O caminho pelo portão', 'Pampa'
+    UNION ALL SELECT 'pampa-sombra', 'Lycalopex gymnocercus', 3, 'Vulto de fim de tarde', 'Pampa'
+    UNION ALL SELECT 'pampa-borda', 'Lycalopex gymnocercus', 4, 'Entre o campo e os arbustos', 'Pampa'
+    UNION ALL SELECT 'pampa-volta', 'Vanellus chilensis', 5, 'Um recado para amanhã', 'Pampa'
 ) AS e
-JOIN bioma b ON b.nome = 'Cerrado'
+JOIN bioma b ON b.nome = CONVERT(e.bioma USING utf8mb4) COLLATE utf8mb4_0900_as_ci
 JOIN animal a ON a.nome_cientifico = e.especie
 ON DUPLICATE KEY UPDATE codigo = encontro_campo.codigo;
 

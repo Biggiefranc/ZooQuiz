@@ -1,7 +1,11 @@
-"""Roteiro jogável do Cerrado. As anotações são salvas no momento da descoberta."""
+"""Menu e regras das expedições. As descobertas são salvas durante a saída."""
+
+from dataclasses import dataclass, field
+from random import choice
 
 import arte
-from database import anotar_campo, ler_diario_campo, listar_encontros_campo
+from database import anotar_campo, ler_diario_campo, listar_encontros_campo, listar_rotas_concluidas
+from roteiros_campo import ROTAS
 from terminal import animar, avancar, gravura, opcoes, prompt, secao, tela, texto
 
 
@@ -13,7 +17,7 @@ def _escolher(escolhas):
     print()
     opcoes(escolhas)
     while True:
-        escolha = input(prompt("Escolha · 0 para o menu")).strip()
+        escolha = input(prompt("Escolha · 0 para voltar")).strip().lower()
         if escolha == "0":
             raise VoltarDaTrilha
         if escolha in escolhas:
@@ -26,7 +30,7 @@ def _anotar(jogador, encontro, chave, observacao):
     texto(observacao, prefixo="• ")
 
 
-def _primeira_observacao(jogador, encontro, titulo):
+def _primeira_observacao(jogador, encontro, titulo, caminho):
     acoes = {
         "1": "Examinar a silhueta na foto",
         "2": "Ler as anotações sobre os frutos na trilha",
@@ -43,7 +47,7 @@ def _primeira_observacao(jogador, encontro, titulo):
     primeiro_disparo = True
     aviso = ""
     while True:
-        tela(titulo, "Cerrado / Encontro 1 de 3")
+        tela(titulo, caminho)
         if vistas:
             desenhos = {"1": arte.SILHUETA, "2": arte.FRUTOS, "3": arte.GUIA}
             gravura(desenhos[vistas[-1]], reservar_linhas=15)
@@ -73,7 +77,7 @@ def _primeira_observacao(jogador, encontro, titulo):
             vistas.append(escolha)
             aviso = ""
 
-    tela("Registrar hipótese", "Cerrado / Primeira observação")
+    tela("Registrar hipótese", caminho)
     for n in vistas:
         texto(pistas[n][1], prefixo="• ")
     provas = {n: acoes[n] for n in vistas if n != "3"}
@@ -101,10 +105,10 @@ def _primeira_observacao(jogador, encontro, titulo):
     return base
 
 
-def _sementes(jogador, encontro, base, titulo):
+def _sementes(jogador, encontro, titulo, caminho, base):
     rever = False
     while True:
-        tela(titulo, "Cerrado / Encontro 2 de 3")
+        tela(titulo, caminho)
         gravura(arte.SEMENTES, reservar_linhas=19)
         if base == "1":
             texto("Você guarda a foto das pernas compridas. Mais adiante, a equipe separou duas amostras.")
@@ -129,11 +133,11 @@ def _sementes(jogador, encontro, base, titulo):
             "Liguei as sementes na amostra ao lobo observado longe da lobeira. Isso sustenta a dispersão.")
 
 
-def _corredor(jogador, encontro, titulo):
+def _corredor(jogador, encontro, titulo, caminho):
     escolha = ""
     observacao = ""
     while True:
-        tela(titulo, "Cerrado / Encontro 3 de 3")
+        tela(titulo, caminho)
         texto("Duas manchas de mata usadas pela onça-pintada estão separadas por uma clareira. "
               "A equipe pode restaurar uma faixa de vegetação.")
         secao("Prévia da intervenção" if observacao else "Mapa da reserva")
@@ -161,7 +165,7 @@ def _corredor(jogador, encontro, titulo):
 
 
 def mostrar_diario(id_usuario):
-    tela("Diário de campo", "Expedição / Cerrado")
+    tela("Diário de campo", "ZooQuiz / Expedições")
     gravura(arte.GUIA)
     notas = ler_diario_campo(id_usuario)
     if not notas:
@@ -175,37 +179,205 @@ def mostrar_diario(id_usuario):
             texto(observacao, prefixo="• ")
 
 
-def expedicao_cerrado(jogador):
-    recado = ""
-    concluida = False
+FOLEGO_MAXIMO = 4
+CARTAS = {
+    "garrafa": ("Garrafa de água", "Recupere até 2 de fôlego."),
+    "bussola": ("Bússola", "Faça a próxima ação detalhada sem gastar fôlego."),
+    "binoculo": ("Binóculo", "Nesta parada, registre as duas observações pagando só pela ação escolhida."),
+}
+
+
+@dataclass
+class Saida:
+    folego: int = 3
+    detalhadas: int = 0
+    cartas: list[str] = field(default_factory=list)
+    bussola: bool = False
+    binoculo: bool = False
+
+
+def _opcoes_cartas(cartas):
+    return {str(i): f"{CARTAS[carta][0]} · {CARTAS[carta][1]}" for i, carta in enumerate(cartas, 1)}
+
+
+def _preparar(rota):
+    tela("Prepare a mochila", rota.titulo)
+    texto(rota.convite)
+    secao("Escolha duas cartas para a saída")
+    texto("Cada carta vale uma vez. O fôlego paga observações detalhadas. Sempre há uma ação que você pode fazer de graça.")
+    saida = Saida()
+    disponiveis = list(CARTAS)
+    for _ in range(2):
+        indice = int(_escolher(_opcoes_cartas(disponiveis))) - 1
+        carta = disponiveis.pop(indice)
+        saida.cartas.append(carta)
+        texto(f"{CARTAS[carta][0]} na mochila.")
+        print()
+    return saida
+
+
+def _usar_carta(saida):
+    secao("Mochila")
     try:
-        while True:
-            tela("Expedição no Cerrado", f"Base de campo / {jogador['nome']}")
-            gravura(arte.NOITE if concluida else arte.ACAMPAMENTO, cor="32")
-            texto(recado or "O rádio chia dentro da barraca. Há uma foto para buscar, sementes para seguir "
-                  "e uma clareira para atravessar. Seu caderno vai na mochila.")
-            acao = _escolher({"1": "Percorrer a trilha desde o início", "2": "Ler meu diário de campo"})
-            if acao == "2":
-                mostrar_diario(jogador["id"])
-                avancar("Voltar à base")
-                continue
-            encontros = listar_encontros_campo("Cerrado")
-            roteiro = ("cerrado-camera", "cerrado-sementes", "cerrado-corredor")
-            if tuple(e["codigo"] for e in encontros) != roteiro:
-                recado = ("A trilha precisa dos três encontros ativos no Cerrado. Confira o cadastro da expedição.")
-                continue
-            base = None
-            for numero, encontro in enumerate(encontros, 1):
-                codigo = encontro["codigo"]
-                if codigo == "cerrado-camera":
-                    base = _primeira_observacao(jogador["id"], codigo, encontro["titulo"])
-                elif codigo == "cerrado-sementes":
-                    _sementes(jogador["id"], codigo, base, encontro["titulo"])
-                else:
-                    _corredor(jogador["id"], codigo, encontro["titulo"])
-                avancar("Próximo encontro" if numero < len(roteiro) else "Voltar à base")
-            concluida = True
-            recado = ("Expedição concluída! A luz da barraca acende. Você abre o caderno e encontra uma espécie "
-                      "identificada, sementes em trânsito e uma passagem desenhada.")
+        escolha = _escolher(_opcoes_cartas(saida.cartas))
     except VoltarDaTrilha:
+        return ""
+    carta = saida.cartas[int(escolha) - 1]
+    if carta == "garrafa":
+        if saida.folego == FOLEGO_MAXIMO:
+            return "Ainda há fôlego de sobra. A garrafa fica guardada."
+        saida.folego = min(FOLEGO_MAXIMO, saida.folego + 2)
+    elif carta == "bussola":
+        if saida.bussola:
+            return "Você já tem a direção da próxima investigação. Guarde esta bússola."
+        saida.bussola = True
+    else:
+        if saida.binoculo:
+            return "O binóculo já está preparado para esta parada."
+        saida.binoculo = True
+    saida.cartas.remove(carta)
+    return f"{CARTAS[carta][0]} em uso. {CARTAS[carta][1]}"
+
+
+def _intervalo(rota, saida):
+    tela("Uma pausa na trilha", rota.titulo)
+    chegada, ganho = choice((
+        ("O rádio indica um ponto de apoio com sombra. Dá para guardar o caderno um minuto.", 2),
+        ("O céu escurece por alguns minutos. A equipe estaciona debaixo de um abrigo.", 1),
+        ("A equipe vizinha deixou um mapa dobrado no ponto de apoio. Há tempo para abrir a mochila.", 3),
+    ))
+    texto(chegada)
+    carta = choice([c for c in CARTAS if c not in saida.cartas])
+    escolhas = {
+        "1": f"Fazer uma pausa · recupere até {ganho} de fôlego",
+        "2": f"Reabastecer a mochila · ganhe {CARTAS[carta][0]}",
+    }
+    if _escolher(escolhas) == "1":
+        saida.folego = min(FOLEGO_MAXIMO, saida.folego + ganho)
+        texto(f"Você volta com {saida.folego} de fôlego.")
+    else:
+        saida.cartas.append(carta)
+        texto(f"{CARTAS[carta][0]} agora está na mochila. {CARTAS[carta][1]}")
+    avancar("Continuar a saída")
+
+
+def _investigar(jogador, parada, titulo, caminho, saida):
+    aviso = ""
+    while True:
+        tela(titulo, caminho)
+        texto(parada.cena)
+        secao(f"Fôlego {saida.folego}/{FOLEGO_MAXIMO} · Cartas na mochila {len(saida.cartas)}")
+        if aviso:
+            texto(aviso)
+        escolhas = {}
+        for n, acao in enumerate(parada.acoes, 1):
+            custo = 0 if saida.bussola else acao.custo
+            legenda = f"{custo} de fôlego" if custo else "sem custo"
+            escolhas[str(n)] = f"{acao.rotulo} · {legenda}"
+        if saida.cartas:
+            escolhas["m"] = "Abrir mochila"
+        escolha = _escolher(escolhas)
+        if escolha == "m":
+            aviso = _usar_carta(saida)
+            continue
+        indice = int(escolha) - 1
+        acao = parada.acoes[indice]
+        custo = 0 if saida.bussola else acao.custo
+        if custo > saida.folego:
+            aviso = "Faltou fôlego para essa observação. Tente a ação sem custo ou abra a mochila."
+            continue
+        break
+
+    saida.folego -= custo
+    if acao.custo:
+        saida.bussola = False
+    registros = [(indice, acao)]
+    if saida.binoculo:
+        outro = 1 - indice
+        registros.append((outro, parada.acoes[outro]))
+        saida.binoculo = False
+    saida.detalhadas += int(any(acao.custo for _, acao in registros))
+    secao("Seu caderno ganhou um registro" if len(registros) == 1 else "Duas observações no caderno")
+    for indice, acao in registros:
+        _anotar(jogador, parada.codigo, f"observacao-{indice + 1}", acao.descoberta)
+
+
+def _percorrer(jogador, rota):
+    encontros = {e["codigo"]: e["titulo"] for e in listar_encontros_campo(rota.bioma)}
+    codigos = tuple(p if isinstance(p, str) else p.codigo for p in rota.paradas)
+    if not all(codigo in encontros for codigo in codigos):
+        tela("Trilha indisponível", rota.titulo)
+        texto("Algumas paradas desta saída precisam ser carregadas no banco.")
+        avancar("Voltar às rotas")
         return
+
+    saida = _preparar(rota)
+    base = None
+    total = len(rota.paradas)
+    for numero, (parada, codigo) in enumerate(zip(rota.paradas, codigos), 1):
+        titulo = encontros[codigo]
+        caminho = f"{rota.bioma} / {rota.titulo} · {numero} de {total}"
+        if parada == "cerrado-camera":
+            base = _primeira_observacao(jogador, codigo, titulo, caminho)
+        elif parada == "cerrado-sementes":
+            _sementes(jogador, codigo, titulo, caminho, base)
+        elif parada == "cerrado-corredor":
+            _corredor(jogador, codigo, titulo, caminho)
+        else:
+            _investigar(jogador, parada, titulo, caminho, saida)
+        if numero == total:
+            anotar_campo(jogador, codigo, "rota-concluida", f"Completei a expedição {rota.titulo}.")
+        avancar("Próxima parada" if numero < total else "Regressar à base")
+        if numero == 2:
+            _intervalo(rota, saida)
+
+    tela("De volta à base", rota.titulo)
+    gravura(arte.NOITE, cor="32")
+    texto(rota.retorno)
+    secao(f"Relatório encerrado · {total} paradas")
+    if saida.detalhadas:
+        texto(f"Paradas com observação detalhada: {saida.detalhadas}. Seu diário guardou o que você encontrou.")
+    else:
+        texto("Seu diário está pronto para reler. Em outra saída, experimente uma observação diferente.")
+    avancar("Voltar às rotas")
+
+
+def _escolher_rota(jogador, bioma):
+    rotas = [rota for rota in ROTAS if rota.bioma == bioma]
+    while True:
+        concluidas = listar_rotas_concluidas(jogador)
+        tela(bioma, "Expedições / Rotas")
+        escolhas = {}
+        for i, rota in enumerate(rotas, 1):
+            ultima = rota.paradas[-1]
+            estado = " · concluída" if ultima.codigo in concluidas else ""
+            escolhas[str(i)] = f"{rota.titulo} · {len(rota.paradas)} paradas{estado}"
+        try:
+            rota = rotas[int(_escolher(escolhas)) - 1]
+        except VoltarDaTrilha:
+            return
+        try:
+            _percorrer(jogador, rota)
+        except VoltarDaTrilha:
+            tela("De volta à base", rota.titulo)
+            texto("A saída ficou aqui por hoje. Você pode ler as observações que fez no diário.")
+            avancar("Voltar às rotas")
+
+
+def abrir_expedicoes(jogador):
+    biomas = list(dict.fromkeys(rota.bioma for rota in ROTAS))
+    while True:
+        tela("Expedições", f"Base de campo / {jogador['nome']}")
+        gravura(arte.ACAMPAMENTO, cor="32")
+        texto("Escolha onde passar a próxima manhã de campo. Seu diário viaja com você.")
+        escolhas = {str(i): b for i, b in enumerate(biomas, 1)}
+        escolhas["d"] = "Abrir meu diário de campo"
+        try:
+            escolha = _escolher(escolhas)
+        except VoltarDaTrilha:
+            return
+        if escolha == "d":
+            mostrar_diario(jogador["id"])
+            avancar("Voltar à base")
+        else:
+            _escolher_rota(jogador["id"], escolhas[escolha])

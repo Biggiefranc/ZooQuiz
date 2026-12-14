@@ -478,6 +478,14 @@ def anotar_campo(id_usuario: int, encontro: str, chave: str, texto: str) -> None
         """, (id_usuario, encontro, chave, texto))
 
 
+def listar_rotas_concluidas(id_usuario: int) -> set[str]:
+    registros = _listar(
+        "SELECT encontro FROM nota_campo WHERE id_usuario = %s AND chave = 'rota-concluida'",
+        (id_usuario,),
+    )
+    return {registro["encontro"] for registro in registros}
+
+
 def ler_diario_campo(id_usuario: int, id_animal: int | None = None) -> list[dict]:
     sql = """
         SELECT b.nome AS bioma, e.titulo, n.texto FROM nota_campo n
@@ -486,6 +494,6 @@ def ler_diario_campo(id_usuario: int, id_animal: int | None = None) -> list[dict
     """
     params = (id_usuario,)
     if id_animal is not None:
-        sql += " AND e.id_animal = %s"
+        sql += " AND e.id_animal = %s AND n.chave <> 'rota-concluida'"
         params += (id_animal,)
     return _listar(sql + " ORDER BY n.anotado_em, n.encontro, n.chave", params)

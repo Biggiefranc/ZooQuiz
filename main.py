@@ -22,7 +22,7 @@ from database import (
     obter_ranking,
     registrar_resposta_usuario,
 )
-from expedicao import expedicao_cerrado
+from expedicao import abrir_expedicoes
 from perguntas import gerar_alternativas
 from respostas import validar_resposta
 from terminal import animar, avancar, estilo, gravura, grupos_menu, opcoes, prompt, secao, tela, texto
@@ -97,14 +97,19 @@ def _ler_escolha(alternativas, mensagem="Sua resposta", oculta=False):
 
 def _revelar(pergunta, alternativas, id_correta, texto_correto, resultado):
     tela(resultado, "ZooQuiz / Ficha revelada")
-    gravura(arte.ESPECIES.get(pergunta["animal"], arte.BINOCULO), cor="32", reservar_linhas=16)
+    gravura(arte.ESPECIES.get(pergunta["animal"], arte.BINOCULO), cor="32", reservar_linhas=18)
     texto(pergunta["enunciado"], destaque=True)
+
     letra = next((k for k, op in alternativas.items() if op["id"] == id_correta), None)
-    gabarito = f"{letra}) {texto_correto}" if letra else texto_correto
-    texto(f"Resposta certa: {gabarito}")
+    secao("Resposta certa")
+    texto(texto_correto, prefixo=f"[{letra}]  " if letra else "", destaque=True)
+
     if pergunta.get("explicacao"):
+        secao("Por que essa resposta?")
         texto(pergunta["explicacao"])
-    texto(f"{pergunta['animal']} · {pergunta['bioma']}")
+
+    print()
+    texto(f"{pergunta['animal']} · {pergunta['bioma']}", prefixo="Em campo  ")
 
 
 def _gabarito(pergunta):
@@ -194,7 +199,7 @@ def jogar() -> None:
             erros.append(pergunta)
             resultado = "A pista apontava para outra resposta"
         _revelar(pergunta, alternativas, tentativa["id_correta"], tentativa["texto_correto"], resultado)
-        texto(f"Placar da rodada: {pontos_partida} pontos")
+        secao(f"Placar da rodada · {pontos_partida} pontos")
         avancar("Próxima pergunta" if numero < total else "Ver resultado")
 
     tela("Resultado da rodada", f"Quiz clássico · {jogador['nome']}")
@@ -251,10 +256,11 @@ def disputar():
         disputadas += 1
         correta = _gabarito(pergunta)
         _revelar(pergunta, alternativas, correta["id"], correta["texto"], "Resultado do confronto")
+        secao("Placar do duelo")
         for i, escolha in enumerate(escolhas):
             ganhou = pergunta["pontuacao"] if escolha == correta["id"] else 0
             placar[i] += ganhou
-            texto(f"{nomes[i]}   +{ganhou}   ·   {placar[i]} pontos no duelo")
+            texto(f"{nomes[i]}   +{ganhou}   ·   {placar[i]} pontos")
         if numero < len(perguntas):
             avancar("Próximo confronto")
     if disputadas:
@@ -361,7 +367,7 @@ def menu_principal() -> None:
                cor=None, reservar_linhas=13, movimento=estreia)
         estreia = False
         grupos_menu((
-            ("Jogar", {"1": "Quiz clássico", "6": "Duelo local a dois", "7": "Expedição no Cerrado"}),
+            ("Jogar", {"1": "Quiz clássico", "6": "Duelo local a dois", "7": "Expedições"}),
             ("Consultar", {"2": "Animais", "3": "Biomas"}),
             ("Meu progresso", {"4": "Pontos acumulados", "5": "Revisar meus erros"}),
         ))
@@ -387,12 +393,12 @@ def menu_principal() -> None:
             elif opcao == "6":
                 disputar()
             elif opcao == "7":
-                tela("Expedição no Cerrado")
+                tela("Expedições")
                 gravura(arte.ACAMPAMENTO, cor="32")
-                texto("A câmera da trilha disparou ao amanhecer. Quem vai buscar o registro?")
+                texto("A base tem novas saídas no mapa. Qual nome vai na capa do caderno?")
                 jogador = _obter_jogador()
                 if jogador:
-                    expedicao_cerrado(jogador)
+                    abrir_expedicoes(jogador)
             elif opcao == "0":
                 texto("Até a próxima trilha!")
                 break

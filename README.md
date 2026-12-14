@@ -136,13 +136,26 @@ Na abertura, as letras coloridas de ZooQuiz aparecem uma a uma. Depois da últim
 5. Revisar meus erros. Refaça as perguntas cuja escolha original foi registrada como incorreta. A revisão usa a edição ativa e não altera o placar. Respostas legadas sem escolha conhecida ficam fora dessa lista.
 6. Duelo local. Dois jogadores respondem às mesmas cinco perguntas (ou às disponíveis). As letras ficam ocultas num terminal interativo. Cada questão vale depois que ambos respondem e o placar do duelo é independente do ranking geral.
 
-7. Expedição no Cerrado e diário de campo. Entre com seu perfil para percorrer a trilha ou reler as descobertas.
+7. Expedições. Entre com seu perfil, escolha um bioma e percorra uma rota de cinco paradas. Digite `D` na base para reler o diário de campo.
 
-Na trilha, consulte até duas evidências para identificar o visitante, compare registros de transporte de sementes e desenhe uma passagem entre duas matas. O guia permite rever uma hipótese ou reposicionar a faixa no mapa. Cada observação entra no diário assim que é registrada. Você pode sair com 0 e refazer a trilha desde o começo para investigar outra pista. As fichas dos animais também mostram suas notas de campo.
+Digite `0` para sair.
 
-Os três encontros têm local, espécie e ordem definidos em `encontro_campo`. O roteiro interativo fica em `expedicao.py`. A tabela `nota_campo` guarda cada descoberta uma vez por perfil e encontro. O ranking continua usando as tentativas do quiz.
+## Expedições
 
-Digite 0 para sair.
+- **Cerrado**: *O visitante das 06h14* amplia a investigação do lobo-guará. *O banquete dos cupinzeiros* acompanha o tamanduá-bandeira.
+- **Amazônia**: em *O rio entrou na floresta*, siga registros do boto e compare o rio em épocas diferentes.
+- **Caatinga**: em *A nascente atrás da pedra*, observe o soldadinho-do-araripe perto da água e o tatu-bola no trecho seco.
+- **Mata Atlântica**: em *Entre duas copas*, mapeie registros dos micos e do muriqui.
+- **Pantanal**: em *Onde a água deixou marcas*, compare os registros do tuiuiú e das ariranhas.
+- **Pampa**: em *O campo que dá sinais*, trace um desvio ao redor do ninho do quero-quero e acompanhe um graxaim.
+
+Você escolhe duas cartas ao sair. A garrafa recupera fôlego, a bússola deixa a próxima ação detalhada gratuita e o binóculo registra as duas observações da parada. Digite `M` para abrir a mochila durante uma observação. Cada saída tem um evento no ponto de apoio, onde você pode descansar ou pegar uma carta. Há sempre uma ação gratuita para continuar a trilha.
+
+Os registros e as rotas concluídas ficam no diário do perfil. Sair no meio preserva as anotações já feitas. Uma nova saída começa na primeira parada e permite registrar outras observações. As cartas e o fôlego valem só para a saída atual.
+
+Em uma instalação existente, execute `python migrar_banco.py --aplicar` para carregar as paradas. Os textos e as escolhas das rotas ficam em `roteiros_campo.py`. Os encontros clássicos ficam em `expedicao.py`. Os locais e as espécies, em `encontro_campo`, ligam os registros às fichas do catálogo.
+
+As cenas e os registros de campo são fictícios. As expedições aproveitam informações sobre hábitos e ambientes das espécies. [Smithsonian sobre o tamanduá-bandeira](https://nationalzoo.si.edu/animals/giant-anteater), [WWF Brasil sobre os botos de rio](https://www.wwf.org.br/nosso_trabalho/botos_da_america_do_sul/), [ICMBio sobre o soldadinho-do-araripe](https://www.gov.br/icmbio/pt-br/assuntos/biodiversidade/pan/pan-soldadinho-do-araripe/2-ciclo/pan-soldadinho-do-araripe-sumario.pdf), [Associação Mico-Leão-Dourado sobre corredores](https://micoleao.org.br/mico-leao-dourado-vai-ganhar-corredor-entre-duas-maiores-areas-de-floresta/), [estudo sobre os tuiuiús e a cheia](https://www.scielo.br/j/zool/a/NSXxybKyhGMJyZtsdftSywG/?lang=en) e [Secretaria da Educação de Curitiba sobre o quero-quero](https://educacao.curitiba.pr.gov.br/conteudo/quero-quero/12873).
 
 ## Integracao e persistencia
 
